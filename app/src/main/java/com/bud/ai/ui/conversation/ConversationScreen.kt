@@ -1,0 +1,174 @@
+package com.bud.ai.ui.conversation
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bud.ai.assistant.OrbState
+import com.bud.ai.assistant.Sender
+import com.bud.ai.ui.assistant.AssistantViewModel
+import com.bud.ai.ui.components.AiOrb
+import com.bud.ai.ui.components.BUD_TAGLINE
+import com.bud.ai.ui.components.BudLogo
+import com.bud.ai.ui.components.BudTopBar
+import com.bud.ai.ui.components.CommandInputBar
+import com.bud.ai.ui.components.VerticalSpace
+import com.bud.ai.ui.components.rememberVoiceInput
+import com.bud.ai.ui.theme.BudTheme
+
+private val suggestions = listOf("Help", "What time is it?", "Battery status", "Flashlight on", "Storage")
+
+@Composable
+fun ConversationScreen(viewModel: AssistantViewModel, onBack: () -> Unit) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    var input by rememberSaveable { mutableStateOf("") }
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
+    val palette = BudTheme.palette
+    val listState = rememberLazyListState()
+    val startVoice = rememberVoiceInput(
+        onListening = viewModel::onListeningStarted,
+        onResult = viewModel::onVoiceResult,
+        onCancelled = viewModel::onListeningEnded,
+        onUnavailable = viewModel::onVoiceUnavailable,
+    )
+    val showTyping = state.isBusy && state.messages.lastOrNull()?.sender == Sender.USER
+    val itemCount = state.messages.size + if (showTyping) 1 else 0
+
+    // Keep the newest message (including streamed text) in view.
+    LaunchedEffect(itemCount, state.messages.lastOrNull()?.text?.length) {
+        if (itemCount > 0) listState.animateScrollToItem(itemCount - 1)
+    }
+
+    Column(Modifier.fillMaxSize().systemBarsPadding().imePadding()) {
+        BudTopBar(
+            title = "Conversation",
+            subtitle = state.statusText,
+            onBack = onBack,
+            leading = { AiOrb(state.orbState, Modifier.size(40.dp), progress = state.activeTask?.fraction) },
+            actions = {
+                if (state.messages.isNotEmpty()) {
+                    IconButton(onClick = { confirmClear = true }) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Clear conversation", tint = palette.textSecondary)
+                    }
+                }
+            },
+        )
+
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (state.messages.isEmpty()) {
+                EmptyConversation(onSuggestion = viewModel::submit, enabled = !state.isBusy)
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(state.messages, key = { it.id }) { message ->
+                        MessageBubble(
+                            message = message,
+                            showTimestamp = state.settings.showTimestamps,
+                            isSpeaking = state.speakingMessageId == message.id,
+                            canSpeak = state.ttsAvailable,
+                            retryEnabled = !state.isBusy,
+                            onToggleSpeak = { viewModel.toggleSpeak(message.id) },
+                            onRetry = { viewModel.retry(message.id) },
+                        )
+                    }
+                    if (showTyping) {
+                        item(key = "typing") { TypingIndicator(state.statusText) }
+                    }
+                }
+            }
+        }
+
+        CommandInputBar(
+            value = input,
+            onValueChange = { input = it },
+            onSend = {
+                viewModel.submit(input)
+                input = ""
+            },
+            onMic = startVoice,
+            enabled = !state.isBusy,
+            listening = state.orbState == OrbState.LISTENING,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+        )
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Clear conversation?") },
+            text = { Text("This removes all messages from this session.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.clearConversation()
+                    confirmClear = false
+                }) { Text("Clear") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EmptyConversation(onSuggestion: (String) -> Unit, enabled: Boolean) {
+    val palette = BudTheme.palette
+    Column(
+        Modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        BudLogo(size = 64.dp)
+        VerticalSpace(16.dp)
+        Text("How can I help?", style = MaterialTheme.typography.headlineSmall, color = palette.textPrimary)
+        VerticalSpace(6.dp)
+        Text(BUD_TAGLINE, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary, textAlign = TextAlign.Center)
+        VerticalSpace(24.dp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)) {
+            suggestions.forEach { s ->
+                AssistChip(
+                    onClick = { onSuggestion(s) },
+                    enabled = enabled,
+                    label = { Text(s) },
+                    colors = AssistChipDefaults.assistChipColors(containerColor = palette.surface, labelColor = palette.textPrimary),
+                    border = AssistChipDefaults.assistChipBorder(enabled = enabled, borderColor = palette.outline),
+                )
+            }
+        }
+    }
+}
