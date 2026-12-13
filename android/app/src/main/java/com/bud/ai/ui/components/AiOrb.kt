@@ -21,6 +21,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -63,7 +66,9 @@ fun AiOrb(
     animationsEnabled: Boolean = BudTheme.prefs.animationsEnabled,
 ) {
     val palette = BudTheme.palette
-    val clock = rememberAnimationClock(animationsEnabled)
+    // Idle and error motion is slow: 30 fps is enough. Active states get 60 fps.
+    val calm = state == OrbState.IDLE || state == OrbState.ERROR
+    val clock = rememberAnimationClock(animationsEnabled, maxFps = if (calm) 30 else 60)
     val scratch = remember { OrbScratch() }
     // Time the current state began; read without subscribing so the clock never recomposes us.
     val stateStart = remember(state) { Snapshot.withoutReadObservation { clock.value } }
@@ -105,39 +110,76 @@ fun AiOrb(
     val progressAnim by animateFloatAsState(progress ?: 0f, tween(400), label = "orbProgress")
     val isLight = !palette.isDark
 
-    Canvas(modifier.semantics { contentDescription = "BUD assistant: ${state.statusLabel}" }) {
-        val t = clock.value
+    val glowScale = (if (style == OrbStyle.MINIMAL) 0.6f else 1f) * (if (isLight) 0.7f else 1f)
+
+    Box(modifier.semantics { contentDescription = "BUD assistant: ${state.statusLabel}" }) {
+        // Glow: the largest painted area, so it is rasterised once into a cached offscreen layer.
+        // Breathing and energy only change the layer's scale/alpha, which costs no re-painting.
+        Canvas(
+            Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                    val t = clock.value
+                    val e = if (animationsEnabled) t - stateStart else 10f
+                    val s = breathe(state, t, e) * (1.85f + 0.2f * energy) / GLOW_MAX
+                    scaleX = s
+                    scaleY = s
+                    alpha = energy.coerceIn(0f, 1f)
+                },
+        ) {
+            val glowR = size.minDimension * 0.3f * GLOW_MAX
+            val c = color
+            drawCircle(
+                Brush.radialGradient(
+                    0f to c.copy(alpha = 0.45f * glowScale),
+                    0.5f to c.copy(alpha = 0.14f * glowScale),
+                    1f to Color.Transparent,
+                    center = center,
+                    radius = glowR,
+                ),
+                radius = glowR,
+            )
+        }
+
+        // Everything that genuinely changes every frame.
+        Canvas(Modifier.matchParentSize().graphicsLayer()) {
+            drawOrbBody(state, style, color, clock.value, stateStart, animationsEnabled, flowSpeed, progress, progressAnim, scratch)
+        }
+    }
+}
+
+/** Largest glow radius as a multiple of the core radius (energy = 1). */
+private const val GLOW_MAX = 2.05f
+
+private fun breathe(state: OrbState, t: Float, e: Float): Float = when (state) {
+    OrbState.IDLE -> 1f + 0.02f * sin(t * 1.3f)
+    OrbState.LISTENING -> 1f + 0.03f * sin(t * 3f)
+    OrbState.SPEAKING -> 1f + 0.045f * abs(sin(t * 5.2f)) * (0.6f + 0.4f * sin(t * 1.7f))
+    OrbState.SUCCESS -> 1f + 0.06f * (1f - (e / 0.6f)).coerceIn(0f, 1f)
+    OrbState.ERROR -> 1f + 0.012f * sin(t * 2f)
+    else -> 1f + 0.015f * sin(t * 2.2f)
+}
+
+private fun DrawScope.drawOrbBody(
+    state: OrbState,
+    style: OrbStyle,
+    c: Color,
+    t: Float,
+    stateStart: Float,
+    animationsEnabled: Boolean,
+    flowSpeed: Float,
+    progress: Float?,
+    progressAnim: Float,
+    scratch: OrbScratch,
+) {
+    run {
         val e = if (animationsEnabled) t - stateStart else 10f
         val dt = (t - scratch.lastT).coerceIn(0f, 0.1f)
         scratch.lastT = t
         scratch.phase += dt * flowSpeed
         val phase = scratch.phase
-
-        val c = color
-        val base = size.minDimension * 0.3f
-        val breathe = when (state) {
-            OrbState.IDLE -> 1f + 0.02f * sin(t * 1.3f)
-            OrbState.LISTENING -> 1f + 0.03f * sin(t * 3f)
-            OrbState.SPEAKING -> 1f + 0.045f * abs(sin(t * 5.2f)) * (0.6f + 0.4f * sin(t * 1.7f))
-            OrbState.SUCCESS -> 1f + 0.06f * (1f - (e / 0.6f)).coerceIn(0f, 1f)
-            OrbState.ERROR -> 1f + 0.012f * sin(t * 2f)
-            else -> 1f + 0.015f * sin(t * 2.2f)
-        }
-        val r = base * breathe
-
-        // Outer glow.
-        val glowScale = (if (style == OrbStyle.MINIMAL) 0.6f else 1f) * (if (isLight) 0.7f else 1f)
-        val glowR = r * (1.85f + 0.2f * energy)
-        drawCircle(
-            Brush.radialGradient(
-                0f to c.copy(alpha = 0.45f * energy * glowScale),
-                0.5f to c.copy(alpha = 0.14f * energy * glowScale),
-                1f to Color.Transparent,
-                center = center,
-                radius = glowR,
-            ),
-            radius = glowR,
-        )
+        val r = size.minDimension * 0.3f * breathe(state, t, e)
 
         // Behind-the-core overlays.
         when (state) {

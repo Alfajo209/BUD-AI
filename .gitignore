@@ -1,12 +1,34 @@
 *.iml
 .gradle/
 .kotlin/
-/local.properties
-/.idea/
+local.properties
+.idea/
 .DS_Store
 build/
-/captures
+captures/
 .externalNativeBuild
 .cxx
 *.apk
 *.aab
+
+# --- Large artefacts stay out of Git (see documentation/MODEL_DEVELOPMENT.md) ---
+models/checkpoints/
+models/adapters/
+models/exported/
+*.gguf
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.tflite
+ai-research/datasets/raw/
+ai-research/datasets/processed/
+experiments/logs/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/

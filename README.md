@@ -2,36 +2,26 @@
 
 **Your phone. Your intelligence. Your control.**
 
-BUD AI is an Android assistant built with Jetpack Compose and Material 3.
+BUD AI is an Android voice assistant with its own AI: a model we fine-tune and, in parallel, one we
+build from scratch. It runs on the phone with an optional self-hosted server, and controls supported
+phone features through authorised Android APIs.
 
-## Stage 1: interface and Cosmic Blue design system
+| Area | Folder |
+|---|---|
+| Android app (Kotlin, Jetpack Compose) | [`android/`](android/) |
+| Model research | [`ai-research/`](ai-research/) |
+| Colab training notebooks | [`colab/`](colab/) |
+| Self-hosted inference server | [`inference-server/`](inference-server/) |
+| Model manifests (weights not in Git) | [`models/`](models/) |
+| Documentation | [`documentation/`](documentation/) |
+| Experiment logs and reports | [`experiments/`](experiments/) |
 
-- BUD branding: four-point concave sparkle logo (red/yellow/green/blue), wordmark and tagline
-- Cosmic Blue procedural background (OLED black, white and electric-blue stars, dust, four-point flares)
-- Animated AI orb with eight states (idle, listening, processing, planning, executing, speaking, success, error) in three styles
-- Home, Conversation, Settings and Theme Studio screens
-- Theme Studio with live preview: Cosmic Blue / Dark / Light, wallpapers, custom image import, accent colour, text size, orb style, animations, star intensity, restore defaults. Saved with DataStore.
-- On-device command engine: time, date, battery, storage, flashlight, camera, Wi-Fi and Bluetooth settings
-- Voice input through the system speech recogniser; replies can be read aloud with text-to-speech
+Status: see [`PROJECT_STATUS.md`](PROJECT_STATUS.md). Roadmap: [`documentation/ROADMAP.md`](documentation/ROADMAP.md).
 
-## Build
-
+## Build the app
+Requires JDK 17+ and Android SDK 35.
 ```
-./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+cd android
+./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew testDebugUnitTest
-```
-
-Requires JDK 17+ and Android SDK 35. minSdk 26.
-
-## Layout
-
-```
-app/src/main/java/com/bud/ai/
-  MainActivity.kt, BudApplication.kt
-  assistant/          engine, command parser, device actions, speech, orb state, messages
-  data/preferences/   DataStore repositories, theme model, wallpaper storage
-  ui/theme/           colours, palette, typography, shapes, motion, theme
-  ui/components/      logo, cosmic background, AI orb, shared components, voice input
-  ui/navigation/      nav host
-  ui/home | conversation | settings | themestudio | assistant
 ```
