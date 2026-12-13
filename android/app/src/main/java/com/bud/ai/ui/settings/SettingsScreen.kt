@@ -1,5 +1,21 @@
 package com.bud.ai.ui.settings
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import com.bud.ai.data.preferences.RecognitionLanguage
+import com.bud.ai.data.preferences.SpeakMode
+import com.bud.ai.ui.components.hasMicPermission
+import com.bud.ai.ui.components.openAppSettings
+import com.bud.ai.voice.VoiceOption
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -73,6 +89,7 @@ import com.bud.ai.ui.theme.BudTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     container: AppContainer,
@@ -87,6 +104,12 @@ fun SettingsScreen(
     val assistantState by assistant.uiState.collectAsStateWithLifecycle()
     val palette = BudTheme.palette
     var confirmClear by rememberSaveable { mutableStateOf(false) }
+    val voices by assistant.voices.collectAsStateWithLifecycle()
+    val recognition = remember { assistant.recognitionAvailability() }
+    var micGranted by remember { mutableStateOf(context.hasMicPermission()) }
+    // Re-check when returning from Android settings.
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { micGranted = context.hasMicPermission() }
+    val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { micGranted = it }
 
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
         BudTopBar(title = "Settings", onBack = onBack)
@@ -138,34 +161,56 @@ fun SettingsScreen(
             }
             item {
                 SettingsSection(Icons.Rounded.RecordVoiceOver, "Voice") {
-                    SwitchRow(
-                        "Speak responses",
-                        if (assistantState.ttsAvailable) "Read BUD's replies aloud" else "No text-to-speech engine is ready on this device",
-                        settings.speakResponses,
-                        vm::setSpeakResponses,
-                        enabled = assistantState.ttsAvailable,
-                    )
-                    SpeechRateRow(settings.speechRate, enabled = assistantState.ttsAvailable, onChange = vm::setSpeechRate)
+                    val tts = assistantState.ttsAvailable
+                    Text("Speak replies", style = MaterialTheme.typography.bodyLarge, color = if (tts) palette.textPrimary else palette.textMuted)
+                    if (!tts) {
+                        Text("No text-to-speech engine is ready on this phone.", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                    }
+                    VerticalSpace(6.dp)
+                    ChoiceChips(SpeakMode.entries, settings.speakMode, { it.label }, vm::setSpeakMode, enabled = tts)
+                    VerticalSpace(8.dp)
+                    VoicePicker(voices, settings.voiceName, enabled = tts, onSelect = vm::setVoiceName)
+                    SliderRow("Speech rate", settings.speechRate, tts, vm::setSpeechRate)
+                    SliderRow("Pitch", settings.speechPitch, tts, vm::setSpeechPitch)
+                    OutlinedButton(onClick = assistant::previewVoice, enabled = tts) { Text("Test voice") }
                     Divider()
-                    InfoRow("Voice input", if (vm.capabilities.speechRecognizer) "System speech recogniser" else "Not available on this device")
+                    Text("Recognition language", style = MaterialTheme.typography.bodyLarge, color = palette.textPrimary)
+                    VerticalSpace(6.dp)
+                    ChoiceChips(RecognitionLanguage.entries, settings.recognitionLanguage, { it.label }, vm::setRecognitionLanguage)
+                    VerticalSpace(4.dp)
+                    SwitchRow(
+                        "Prefer on-device recognition",
+                        if (recognition.onDevice) "Available on this phone: your voice is processed on the device"
+                        else "Not available on this phone; the standard recogniser is used",
+                        settings.preferOnDeviceRecognition && recognition.onDevice,
+                        vm::setPreferOnDevice,
+                        enabled = recognition.onDevice,
+                    )
+                    InfoRow(
+                        "Speech recogniser",
+                        when {
+                            recognition.any -> "Available"
+                            else -> "Not installed (system pop-up used)"
+                        },
+                    )
                     ComingLaterRow("Wake word", "Hands-free \"Hey BUD\"")
                 }
             }
             item {
                 SettingsSection(Icons.Rounded.Security, "Permissions") {
+                    InfoRow("Microphone", if (micGranted) "Allowed" else "Not allowed")
                     Text(
-                        "BUD currently requests no runtime permissions. Voice input uses your phone's speech recogniser, " +
-                            "and the flashlight uses the torch API without camera access.",
+                        "Used only during push-to-talk, while the mic button shows a stop icon. BUD never records in the " +
+                            "background and never stores audio. The flashlight uses the torch API without camera access.",
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.textSecondary,
                     )
                     VerticalSpace(10.dp)
-                    OutlinedButton(onClick = {
-                        context.startActivity(
-                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                        )
-                    }) { Text("Open Android app settings") }
+                    if (!micGranted) {
+                        Button(onClick = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }) { Text("Allow microphone") }
+                        VerticalSpace(6.dp)
+                    }
+                    OutlinedButton(onClick = { context.openAppSettings() }) { Text("Open Android app settings") }
                 }
             }
             item {
@@ -266,14 +311,64 @@ private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChang
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SpeechRateRow(rate: Float, enabled: Boolean, onChange: (Float) -> Unit) {
+private fun <T> ChoiceChips(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit, enabled: Boolean = true) {
     val palette = BudTheme.palette
-    var local by remember { mutableFloatStateOf(rate) }
-    LaunchedEffect(rate) { local = rate }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { option ->
+            FilterChip(
+                selected = option == selected,
+                onClick = { onSelect(option) },
+                enabled = enabled,
+                label = { Text(label(option)) },
+                colors = FilterChipDefaults.filterChipColors(
+                    labelColor = palette.textSecondary,
+                    selectedContainerColor = palette.accent.copy(alpha = 0.22f),
+                    selectedLabelColor = palette.textPrimary,
+                ),
+            )
+        }
+    }
+}
+
+@Composable
+private fun VoicePicker(voices: List<VoiceOption>, selected: String?, enabled: Boolean, onSelect: (String?) -> Unit) {
+    val palette = BudTheme.palette
+    var open by remember { mutableStateOf(false) }
+    val current = voices.firstOrNull { it.name == selected }?.label ?: "Default voice"
+    Box {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .clip(MaterialTheme.shapes.small)
+                .clickable(enabled = enabled && voices.isNotEmpty(), role = Role.DropdownList) { open = true },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Voice", style = MaterialTheme.typography.bodyLarge, color = if (enabled) palette.textPrimary else palette.textMuted)
+                Text(current, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+            }
+            Icon(Icons.Rounded.ArrowDropDown, contentDescription = null, tint = palette.textMuted)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 360.dp)) {
+            DropdownMenuItem(text = { Text("Default voice") }, onClick = { onSelect(null); open = false })
+            voices.forEach { v ->
+                DropdownMenuItem(text = { Text(v.label) }, onClick = { onSelect(v.name); open = false })
+            }
+        }
+    }
+}
+
+@Composable
+private fun SliderRow(title: String, value: Float, enabled: Boolean, onChange: (Float) -> Unit) {
+    val palette = BudTheme.palette
+    var local by remember { mutableFloatStateOf(value) }
+    LaunchedEffect(value) { local = value }
     Column(Modifier.padding(top = 4.dp)) {
         Row {
-            Text("Speech rate", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = if (enabled) palette.textPrimary else palette.textMuted)
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = if (enabled) palette.textPrimary else palette.textMuted)
             Text("%.1f×".format(local), style = MaterialTheme.typography.labelLarge, color = palette.textSecondary)
         }
         Slider(

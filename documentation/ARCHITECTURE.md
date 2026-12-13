@@ -34,13 +34,17 @@ The app starts as one module (`android/app`) and is split only when a phase need
 | Module | Responsibility | Introduced in |
 |---|---|---|
 | `app` | UI, navigation, theme (Stage 1) | Phase 1 ✅ |
-| `voice` | Speech recognition, TTS, push-to-talk, wake word | Phase 2 / 9 |
+| `voice` | Speech recognition, TTS, push-to-talk, wake word | Phase 2 ✅ (wake word: Phase 9) |
 | `android-tools` | Tool registry + Android operations | Phase 3 |
 | `agent` | Intent, context, planner, tool selector, verifier, recovery | Phase 6 |
 | `security` | Permission engine, autonomy levels, confirmation, emergency stop | Phase 3 → 6 |
 | `memory` | Room database of user-approved memories | Phase 6 |
 | `ai-runtime` | Local model inference (llama.cpp via JNI) | Phase 7 |
 | `core` / `data` | Shared models, DataStore, networking to the server | As needed |
+
+## Dependency injection
+Manual (`AppContainer` + ViewModel factories) while there are only two modules. Hilt is planned once the
+`agent`, `memory` and `android-tools` modules exist.
 
 ## Current state
 See [`PROJECT_STATUS.md`](../PROJECT_STATUS.md).

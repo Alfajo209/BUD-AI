@@ -45,7 +45,8 @@ import com.bud.ai.ui.components.BudLogo
 import com.bud.ai.ui.components.BudTopBar
 import com.bud.ai.ui.components.CommandInputBar
 import com.bud.ai.ui.components.VerticalSpace
-import com.bud.ai.ui.components.rememberVoiceInput
+import com.bud.ai.ui.components.rememberMicController
+import androidx.compose.foundation.clickable
 import com.bud.ai.ui.theme.BudTheme
 
 private val suggestions = listOf("Help", "What time is it?", "Battery status", "Flashlight on", "Storage")
@@ -57,17 +58,13 @@ fun ConversationScreen(viewModel: AssistantViewModel, onBack: () -> Unit) {
     var confirmClear by rememberSaveable { mutableStateOf(false) }
     val palette = BudTheme.palette
     val listState = rememberLazyListState()
-    val startVoice = rememberVoiceInput(
-        onListening = viewModel::onListeningStarted,
-        onResult = viewModel::onVoiceResult,
-        onCancelled = viewModel::onListeningEnded,
-        onUnavailable = viewModel::onVoiceUnavailable,
-    )
+    val mic = rememberMicController(viewModel)
     val showTyping = state.isBusy && state.messages.lastOrNull()?.sender == Sender.USER
-    val itemCount = state.messages.size + if (showTyping) 1 else 0
+    val showLive = state.voice.listening
+    val itemCount = state.messages.size + (if (showTyping) 1 else 0) + (if (showLive) 1 else 0)
 
     // Keep the newest message (including streamed text) in view.
-    LaunchedEffect(itemCount, state.messages.lastOrNull()?.text?.length) {
+    LaunchedEffect(itemCount, state.messages.lastOrNull()?.text?.length, state.voice.partial.length) {
         if (itemCount > 0) listState.animateScrollToItem(itemCount - 1)
     }
 
@@ -76,7 +73,14 @@ fun ConversationScreen(viewModel: AssistantViewModel, onBack: () -> Unit) {
             title = "Conversation",
             subtitle = state.statusText,
             onBack = onBack,
-            leading = { AiOrb(state.orbState, Modifier.size(40.dp), progress = state.activeTask?.fraction) },
+            leading = {
+                AiOrb(
+                    state.orbState,
+                    Modifier.size(40.dp).clickable(onClickLabel = "Speak to BUD", onClick = mic.onOrbTap),
+                    progress = state.activeTask?.fraction,
+                    level = { viewModel.micLevel.value },
+                )
+            },
             actions = {
                 if (state.messages.isNotEmpty()) {
                     IconButton(onClick = { confirmClear = true }) {
@@ -87,7 +91,7 @@ fun ConversationScreen(viewModel: AssistantViewModel, onBack: () -> Unit) {
         )
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (state.messages.isEmpty()) {
+            if (state.messages.isEmpty() && !showLive) {
                 EmptyConversation(onSuggestion = viewModel::submit, enabled = !state.isBusy)
             } else {
                 LazyColumn(
@@ -110,6 +114,9 @@ fun ConversationScreen(viewModel: AssistantViewModel, onBack: () -> Unit) {
                     if (showTyping) {
                         item(key = "typing") { TypingIndicator(state.statusText) }
                     }
+                    if (showLive) {
+                        item(key = "live") { LiveUserBubble(state.voice.partial, onCancel = viewModel::cancelListening) }
+                    }
                 }
             }
         }
@@ -121,7 +128,7 @@ fun ConversationScreen(viewModel: AssistantViewModel, onBack: () -> Unit) {
                 viewModel.submit(input)
                 input = ""
             },
-            onMic = startVoice,
+            onMic = mic.onMic,
             enabled = !state.isBusy,
             listening = state.orbState == OrbState.LISTENING,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),

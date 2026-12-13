@@ -48,6 +48,8 @@ private class OrbScratch {
     val checkPart = Path()
     val measure = PathMeasure()
     var lastT = 0f
+    /** Smoothed microphone level. */
+    var level = 0f
     var phase = 0f
 }
 
@@ -62,6 +64,8 @@ fun AiOrb(
     state: OrbState,
     modifier: Modifier = Modifier,
     progress: Float? = null,
+    /** Live microphone level 0..1 while listening. Read during drawing only, so it never recomposes. */
+    level: () -> Float = { 0f },
     style: OrbStyle = BudTheme.prefs.orbStyle,
     animationsEnabled: Boolean = BudTheme.prefs.animationsEnabled,
 ) {
@@ -144,7 +148,7 @@ fun AiOrb(
 
         // Everything that genuinely changes every frame.
         Canvas(Modifier.matchParentSize().graphicsLayer()) {
-            drawOrbBody(state, style, color, clock.value, stateStart, animationsEnabled, flowSpeed, progress, progressAnim, scratch)
+            drawOrbBody(state, style, color, clock.value, stateStart, animationsEnabled, flowSpeed, progress, progressAnim, level(), scratch)
         }
     }
 }
@@ -171,6 +175,7 @@ private fun DrawScope.drawOrbBody(
     flowSpeed: Float,
     progress: Float?,
     progressAnim: Float,
+    micLevel: Float,
     scratch: OrbScratch,
 ) {
     run {
@@ -192,7 +197,7 @@ private fun DrawScope.drawOrbBody(
 
         // In-front overlays.
         when (state) {
-            OrbState.LISTENING -> drawWaveform(r, t, scratch)
+            OrbState.LISTENING -> drawWaveform(r, t, micLevel, scratch)
             OrbState.PROCESSING -> drawProcessingArc(c, r, t)
             OrbState.PLANNING -> drawParticles(c, r, phase, front = true)
             OrbState.EXECUTING -> drawProgressRing(c, r, t, if (progress == null) null else progressAnim)
@@ -287,8 +292,10 @@ private fun DrawScope.drawListeningRings(c: Color, r: Float, t: Float, animated:
     }
 }
 
-private fun DrawScope.drawWaveform(r: Float, t: Float, s: OrbScratch) {
-    val amp = r * 0.22f * (0.6f + 0.4f * sin(t * 2.3f))
+private fun DrawScope.drawWaveform(r: Float, t: Float, micLevel: Float, s: OrbScratch) {
+    // Follows the user's voice: a calm line in silence, tall waves when speaking.
+    s.level += (micLevel - s.level) * 0.35f
+    val amp = r * (0.05f + 0.3f * s.level) * (0.75f + 0.25f * sin(t * 2.3f))
     for (layer in 0..1) {
         s.wave.reset()
         val half = r * 0.78f

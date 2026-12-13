@@ -1,13 +1,14 @@
 package com.bud.ai.ui.settings
 
 import android.content.Context
-import android.speech.SpeechRecognizer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.bud.ai.AppContainer
 import com.bud.ai.data.preferences.AssistantSettings
+import com.bud.ai.data.preferences.RecognitionLanguage
+import com.bud.ai.data.preferences.SpeakMode
 import com.bud.ai.data.preferences.ThemeMode
 import com.bud.ai.data.preferences.ThemePreferences
 import kotlinx.coroutines.flow.SharingStarted
@@ -16,7 +17,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /** Real capabilities of this device, shown in Settings. */
-data class DeviceCapabilities(val speechRecognizer: Boolean, val flashlight: Boolean)
+data class DeviceCapabilities(val flashlight: Boolean)
 
 class SettingsViewModel(private val container: AppContainer, context: Context) : ViewModel() {
 
@@ -26,14 +27,17 @@ class SettingsViewModel(private val container: AppContainer, context: Context) :
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AssistantSettings())
 
     val capabilities = DeviceCapabilities(
-        speechRecognizer = SpeechRecognizer.isRecognitionAvailable(context),
         flashlight = container.deviceActions.hasFlashlight,
     )
 
     fun setThemeMode(mode: ThemeMode) = viewModelScope.launch { container.themeRepository.setThemeMode(mode) }
     fun setAnimations(enabled: Boolean) = viewModelScope.launch { container.themeRepository.setAnimationsEnabled(enabled) }
-    fun setSpeakResponses(value: Boolean) = viewModelScope.launch { container.settingsRepository.setSpeakResponses(value) }
+    fun setSpeakMode(value: SpeakMode) = viewModelScope.launch { container.settingsRepository.setSpeakMode(value) }
     fun setSpeechRate(value: Float) = viewModelScope.launch { container.settingsRepository.setSpeechRate(value) }
+    fun setSpeechPitch(value: Float) = viewModelScope.launch { container.settingsRepository.setSpeechPitch(value) }
+    fun setVoiceName(value: String?) = viewModelScope.launch { container.settingsRepository.setVoiceName(value) }
+    fun setRecognitionLanguage(value: RecognitionLanguage) = viewModelScope.launch { container.settingsRepository.setRecognitionLanguage(value) }
+    fun setPreferOnDevice(value: Boolean) = viewModelScope.launch { container.settingsRepository.setPreferOnDevice(value) }
     fun setShowTimestamps(value: Boolean) = viewModelScope.launch { container.settingsRepository.setShowTimestamps(value) }
 
     companion object {

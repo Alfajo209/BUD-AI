@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -184,10 +185,10 @@ fun MicButton(listening: Boolean, onClick: () -> Unit, modifier: Modifier = Modi
                     alpha = if (enabled) 1f else 0.4f,
                 )
                 .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-                .semantics { contentDescription = if (listening) "Listening" else "Speak to BUD" },
+                .semantics { contentDescription = if (listening) "Stop listening" else "Speak to BUD" },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(Icons.Rounded.Mic, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(26.dp))
+            Icon(if (listening) Icons.Rounded.Stop else Icons.Rounded.Mic, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(26.dp))
         }
     }
 }

@@ -12,20 +12,39 @@ import com.bud.ai.assistant.EngineEvent
 import com.bud.ai.assistant.LocalCommandEngine
 import com.bud.ai.assistant.OrbState
 import com.bud.ai.assistant.Sender
-import com.bud.ai.assistant.SpeechController
 import com.bud.ai.assistant.TaskProgress
 import com.bud.ai.data.preferences.AssistantSettings
 import com.bud.ai.data.preferences.AssistantSettingsRepository
+import com.bud.ai.voice.ListenConfig
+import com.bud.ai.voice.RecognitionAvailability
+import com.bud.ai.voice.RecognitionError
+import com.bud.ai.voice.RecognitionEvent
+import com.bud.ai.voice.SpeechInput
+import com.bud.ai.voice.SpeechOutput
+import com.bud.ai.voice.SpeechStyle
+import com.bud.ai.voice.VoiceOption
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+/** Live push-to-talk state. */
+data class VoiceUiState(
+    val listening: Boolean = false,
+    /** Words recognised so far, shown while the user speaks. */
+    val partial: String = "",
+    /** True when the phone's on-device recogniser is in use (audio stays on the phone). */
+    val onDevice: Boolean? = null,
+    /** Confidence of the last final transcript (0..1), when the recogniser reports one. */
+    val lastConfidence: Float? = null,
+)
 
 data class AssistantUiState(
     val orbState: OrbState = OrbState.IDLE,
@@ -39,6 +58,7 @@ data class AssistantUiState(
     val speakingMessageId: Long? = null,
     val settings: AssistantSettings = AssistantSettings(),
     val ttsAvailable: Boolean = false,
+    val voice: VoiceUiState = VoiceUiState(),
 ) {
     val lastBudMessage: ChatMessage? get() = messages.lastOrNull { it.sender == Sender.BUD }
 }
@@ -49,7 +69,8 @@ data class AssistantUiState(
  */
 class AssistantViewModel(
     private val engine: AssistantEngine,
-    private val speech: SpeechController,
+    private val speechIn: SpeechInput,
+    private val speechOut: SpeechOutput,
     settingsRepository: AssistantSettingsRepository,
 ) : ViewModel() {
 
@@ -57,32 +78,44 @@ class AssistantViewModel(
     private val settings = settingsRepository.settings
         .stateIn(viewModelScope, SharingStarted.Eagerly, AssistantSettings())
 
+    /** Microphone level 0..1. Kept out of [uiState] so it never recomposes screens; the orb reads it while drawing. */
+    private val _micLevel = MutableStateFlow(0f)
+    val micLevel: StateFlow<Float> = _micLevel.asStateFlow()
+
+    val voices: StateFlow<List<VoiceOption>> = speechOut.voices
+
     val uiState: StateFlow<AssistantUiState> = combine(
         core,
-        speech.speakingId,
+        speechOut.speakingId,
         settings,
-        speech.availability,
+        speechOut.availability,
     ) { s, speakingId, set, availability ->
-        val speaking = speakingId != null && s.orbState in setOf(OrbState.IDLE, OrbState.SUCCESS)
+        // Preview utterances from Settings use negative ids and don't drive the orb.
+        val speaking = speakingId != null && speakingId > 0 && s.orbState in setOf(OrbState.IDLE, OrbState.SUCCESS)
         s.copy(
             orbState = if (speaking) OrbState.SPEAKING else s.orbState,
             statusText = if (speaking) OrbState.SPEAKING.statusLabel else s.statusText,
             speakingMessageId = speakingId,
             settings = set,
-            ttsAvailable = availability == SpeechController.Availability.READY,
+            ttsAvailable = availability == SpeechOutput.Availability.READY,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, AssistantUiState())
 
     private var nextId = 1L
     private var runJob: Job? = null
     private var settleJob: Job? = null
+    private var listenJob: Job? = null
 
-    fun submit(raw: String) {
+    fun recognitionAvailability(): RecognitionAvailability = speechIn.availability()
+
+    // ---------------------------------------------------------------- text & execution
+
+    fun submit(raw: String, fromVoice: Boolean = false) {
         val text = raw.trim()
         if (text.isEmpty() || core.value.isBusy) return
-        speech.stop()
+        speechOut.stop()
         append(ChatMessage(nextId++, Sender.USER, text, now()))
-        run(text)
+        run(text, fromVoice)
     }
 
     fun retry(messageId: Long) {
@@ -90,55 +123,134 @@ class AssistantViewModel(
         val failed = core.value.messages.firstOrNull { it.id == messageId } ?: return
         val command = failed.retryCommand ?: return
         core.update { s -> s.copy(messages = s.messages.filterNot { it.id == messageId }) }
-        run(command)
+        run(command, fromVoice = false)
     }
 
-    fun onListeningStarted() {
+    // ---------------------------------------------------------------- push-to-talk
+
+    /** Starts in-app listening. The caller must already hold the microphone permission. */
+    fun startListening() {
+        if (core.value.isBusy || core.value.voice.listening) return
+        speechOut.stop()
+        settleJob?.cancel()
+        val set = settings.value
+        core.update {
+            it.copy(
+                orbState = OrbState.LISTENING,
+                statusText = OrbState.LISTENING.statusLabel,
+                voice = VoiceUiState(listening = true),
+            )
+        }
+        listenJob = viewModelScope.launch {
+            speechIn.listen(ListenConfig(set.recognitionLanguage.tag, set.preferOnDeviceRecognition)).collect { event ->
+                when (event) {
+                    is RecognitionEvent.Ready -> core.update {
+                        it.copy(voice = it.voice.copy(onDevice = event.onDevice), statusText = "Listening… speak now")
+                    }
+                    RecognitionEvent.SpeechStarted -> core.update { it.copy(statusText = OrbState.LISTENING.statusLabel) }
+                    is RecognitionEvent.Level -> _micLevel.value = event.level
+                    is RecognitionEvent.Partial -> core.update { it.copy(voice = it.voice.copy(partial = event.text)) }
+                    RecognitionEvent.EndOfSpeech -> core.update { it.copy(statusText = "Recognising…") }
+                    is RecognitionEvent.Final -> {
+                        endListening(confidence = event.confidence)
+                        submit(event.text, fromVoice = true)
+                    }
+                    is RecognitionEvent.Failed -> {
+                        endListening()
+                        onRecognitionFailed(event.error)
+                    }
+                }
+            }
+        }
+    }
+
+    /** Stops recording; the recogniser then delivers its final result for what it heard. */
+    fun stopListening() {
+        if (core.value.voice.listening) speechIn.stop()
+    }
+
+    /** Cancels listening without running anything. */
+    fun cancelListening() {
+        listenJob?.cancel()
+        endListening()
+        core.update { if (it.orbState == OrbState.LISTENING) it.copy(orbState = OrbState.IDLE, statusText = OrbState.IDLE.statusLabel) else it }
+    }
+
+    private fun endListening(confidence: Float? = null) {
+        _micLevel.value = 0f
+        core.update { it.copy(voice = VoiceUiState(onDevice = it.voice.onDevice, lastConfidence = confidence)) }
+    }
+
+    private fun onRecognitionFailed(error: RecognitionError) {
+        if (error == RecognitionError.NO_MATCH || error == RecognitionError.SPEECH_TIMEOUT) {
+            // Not a failure of BUD: show a gentle hint, no chat message.
+            core.update { it.copy(orbState = OrbState.IDLE, statusText = error.message) }
+            settleJob?.cancel()
+            settleJob = viewModelScope.launch {
+                delay(3500)
+                core.update { if (it.orbState == OrbState.IDLE && !it.isBusy) it.copy(statusText = OrbState.IDLE.statusLabel) else it }
+            }
+            return
+        }
+        append(ChatMessage(nextId++, Sender.BUD, error.message, now(), isError = true))
+        showError()
+    }
+
+    // Stage 1 fallback: the system speech pop-up, used when no in-app recogniser exists.
+    fun onPopupListeningStarted() {
         if (core.value.isBusy) return
-        speech.stop()
+        speechOut.stop()
         settleJob?.cancel()
         core.update { it.copy(orbState = OrbState.LISTENING, statusText = OrbState.LISTENING.statusLabel) }
     }
 
-    fun onListeningEnded() {
+    fun onPopupListeningEnded() {
         core.update {
             if (it.orbState == OrbState.LISTENING) it.copy(orbState = OrbState.IDLE, statusText = OrbState.IDLE.statusLabel) else it
         }
     }
 
-    fun onVoiceResult(text: String) {
-        onListeningEnded()
-        submit(text)
+    fun onPopupResult(text: String) {
+        onPopupListeningEnded()
+        submit(text, fromVoice = true)
     }
 
-    fun onVoiceUnavailable() {
-        append(
-            ChatMessage(
-                nextId++, Sender.BUD,
-                "Voice input isn't available: no speech recogniser is installed on this device. You can still type commands.",
-                now(), isError = true,
-            ),
-        )
-        showError()
-    }
+    fun onVoiceUnavailable() = onRecognitionFailed(RecognitionError.NOT_AVAILABLE)
+
+    fun onMicrophonePermissionDenied() = onRecognitionFailed(RecognitionError.PERMISSION)
+
+    // ---------------------------------------------------------------- speech output
 
     fun toggleSpeak(messageId: Long) {
         if (uiState.value.speakingMessageId == messageId) {
-            speech.stop()
+            speechOut.stop()
             return
         }
         val message = core.value.messages.firstOrNull { it.id == messageId } ?: return
-        speech.speak(messageId, message.text, settings.value.speechRate)
+        speechOut.speak(messageId, message.text, speechStyle())
     }
+
+    /** Interrupts BUD while it is speaking. */
+    fun stopSpeaking() = speechOut.stop()
+
+    /** Plays a sample with the current voice settings (Settings › Voice). */
+    fun previewVoice() {
+        speechOut.speak(PREVIEW_ID, "Hello, I'm BUD. Your phone. Your intelligence. Your control.", speechStyle())
+    }
+
+    private fun speechStyle(): SpeechStyle = settings.value.let { SpeechStyle(it.speechRate, it.speechPitch, it.voiceName) }
 
     fun clearConversation() {
         runJob?.cancel()
         settleJob?.cancel()
-        speech.stop()
+        listenJob?.cancel()
+        speechOut.stop()
         core.value = AssistantUiState()
     }
 
-    private fun run(command: String) {
+    // ---------------------------------------------------------------- pipeline
+
+    private fun run(command: String, fromVoice: Boolean) {
         val replyId = nextId++
         settleJob?.cancel()
         runJob = viewModelScope.launch {
@@ -166,7 +278,7 @@ class AssistantViewModel(
                                 orbState = OrbState.SUCCESS, statusText = OrbState.SUCCESS.statusLabel,
                             )
                         }
-                        if (settings.value.speakResponses) speech.speak(replyId, reply.toString(), settings.value.speechRate)
+                        if (settings.value.speakMode.shouldSpeak(fromVoice)) speechOut.speak(replyId, reply.toString(), speechStyle())
                         settleToIdle(OrbState.SUCCESS, holdMs = 1600)
                     }
                     is EngineEvent.Failed -> {
@@ -177,6 +289,8 @@ class AssistantViewModel(
                             )
                         }
                         core.update { it.copy(isBusy = false, activeTask = null, lastTask = task?.copy(completed = false)) }
+                        // A voice user may not be looking at the screen: say what went wrong.
+                        if (settings.value.speakMode.shouldSpeak(fromVoice)) speechOut.speak(replyId, event.message, speechStyle())
                         showError()
                     }
                 }
@@ -193,7 +307,7 @@ class AssistantViewModel(
     private fun settleToIdle(from: OrbState, holdMs: Long) {
         settleJob?.cancel()
         settleJob = viewModelScope.launch {
-            speech.speakingId.first { it == null }
+            speechOut.speakingId.first { it == null }
             delay(holdMs)
             core.update {
                 if (it.orbState == from && !it.isBusy) it.copy(orbState = OrbState.IDLE, statusText = OrbState.IDLE.statusLabel) else it
@@ -216,15 +330,19 @@ class AssistantViewModel(
     private fun now() = System.currentTimeMillis()
 
     override fun onCleared() {
-        speech.shutdown()
+        listenJob?.cancel()
+        speechOut.shutdown()
     }
 
     companion object {
+        private const val PREVIEW_ID = -1L
+
         fun factory(container: AppContainer, context: Context) = viewModelFactory {
             initializer {
                 AssistantViewModel(
                     engine = LocalCommandEngine(container.deviceActions),
-                    speech = SpeechController(context.applicationContext),
+                    speechIn = SpeechInput(context.applicationContext),
+                    speechOut = SpeechOutput(context.applicationContext),
                     settingsRepository = container.settingsRepository,
                 )
             }

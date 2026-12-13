@@ -199,3 +199,23 @@ fun TypingIndicator(label: String) {
         }
     }
 }
+
+/** The user's words as they are recognised, before they are sent. */
+@Composable
+fun LiveUserBubble(partial: String, onCancel: () -> Unit) {
+    val palette = BudTheme.palette
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+        Text(
+            partial.ifEmpty { "Listening…" },
+            Modifier
+                .widthIn(max = 300.dp)
+                .clip(BudShape.UserBubble)
+                .background(palette.userBubble.copy(alpha = 0.35f))
+                .border(1.dp, palette.userBubble, BudShape.UserBubble)
+                .padding(horizontal = 16.dp, vertical = 11.dp),
+            style = MaterialTheme.typography.bodyLarge.copy(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
+            color = palette.textPrimary,
+        )
+        TextButton(onClick = onCancel) { Text("Cancel") }
+    }
+}

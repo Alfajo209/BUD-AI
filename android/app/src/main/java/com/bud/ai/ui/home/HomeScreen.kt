@@ -58,7 +58,9 @@ import com.bud.ai.ui.components.CommandInputBar
 import com.bud.ai.ui.components.GlassPanel
 import com.bud.ai.ui.components.StatusPill
 import com.bud.ai.ui.components.VerticalSpace
-import com.bud.ai.ui.components.rememberVoiceInput
+import com.bud.ai.ui.components.rememberMicController
+import com.bud.ai.ui.assistant.VoiceUiState
+import androidx.compose.material3.TextButton
 import com.bud.ai.ui.theme.BudShape
 import com.bud.ai.ui.theme.BudTheme
 
@@ -80,12 +82,7 @@ fun HomeScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var input by rememberSaveable { mutableStateOf("") }
     val palette = BudTheme.palette
-    val startVoice = rememberVoiceInput(
-        onListening = viewModel::onListeningStarted,
-        onResult = viewModel::onVoiceResult,
-        onCancelled = viewModel::onListeningEnded,
-        onUnavailable = viewModel::onVoiceUnavailable,
-    )
+    val mic = rememberMicController(viewModel)
 
     Column(
         Modifier
@@ -114,14 +111,15 @@ fun HomeScreen(
             AiOrb(
                 state = state.orbState,
                 progress = state.activeTask?.fraction,
+                level = { viewModel.micLevel.value },
                 modifier = Modifier
                     .size(orbSize)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        enabled = !state.isBusy,
-                        onClickLabel = "Speak to BUD",
-                        onClick = startVoice,
+                        enabled = !state.isBusy || state.speakingMessageId != null,
+                        onClickLabel = if (state.speakingMessageId != null) "Stop speaking" else "Speak to BUD",
+                        onClick = mic.onOrbTap,
                     ),
             )
         }
@@ -135,7 +133,11 @@ fun HomeScreen(
         VerticalSpace(14.dp)
 
         // 8–9. Task execution status + conversation access.
-        TaskStatusCard(state, onOpenConversation)
+        if (state.voice.listening) {
+            LiveTranscriptCard(state.voice, onCancel = viewModel::cancelListening)
+        } else {
+            TaskStatusCard(state, onOpenConversation)
+        }
         VerticalSpace(12.dp)
 
         // 8. Quick actions.
@@ -156,7 +158,7 @@ fun HomeScreen(
                 viewModel.submit(input)
                 input = ""
             },
-            onMic = startVoice,
+            onMic = mic.onMic,
             enabled = !state.isBusy,
             listening = state.orbState == OrbState.LISTENING,
         )
@@ -262,5 +264,38 @@ private fun QuickActionTile(action: QuickAction, enabled: Boolean, modifier: Mod
             textAlign = TextAlign.Center,
             maxLines = 1,
         )
+    }
+}
+
+/** Shows what BUD is hearing while push-to-talk is active. */
+@Composable
+private fun LiveTranscriptCard(voice: VoiceUiState, onCancel: () -> Unit) {
+    val palette = BudTheme.palette
+    GlassPanel(
+        Modifier.fillMaxWidth().heightIn(min = 76.dp),
+        shape = BudShape.Card,
+        contentPadding = PaddingValues(start = 16.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    when (voice.onDevice) {
+                        true -> "Listening · on-device"
+                        false -> "Listening"
+                        null -> "Starting microphone…"
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.accentText,
+                )
+                Text(
+                    voice.partial.ifEmpty { "Speak now. Tap the mic when you're done." },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (voice.partial.isEmpty()) palette.textSecondary else palette.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            TextButton(onClick = onCancel) { Text("Cancel") }
+        }
     }
 }

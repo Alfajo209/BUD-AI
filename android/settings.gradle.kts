@@ -21,3 +21,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "BUD AI"
 include(":app")
+include(":voice")
