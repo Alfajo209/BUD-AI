@@ -1,0 +1,6 @@
+# BUD research environment (Track B). Colab already has torch with CUDA; install the rest:
+#   pip install -r ai-research/requirements.txt
+torch>=2.3
+numpy>=1.26
+tokenizers>=0.19
+pytest>=8

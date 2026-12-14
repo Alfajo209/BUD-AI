@@ -32,3 +32,6 @@ __pycache__/
 .venv/
 venv/
 .ipynb_checkpoints/
+.pytest_cache/
+ai-research/tokenizer/*.json
+ai-research/runs/

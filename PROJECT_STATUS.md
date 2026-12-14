@@ -8,7 +8,8 @@ _Last updated: 2026-12-14_
 | 1 Android foundation | ✅ Acceptance test passed on HONOR X8a |
 | 2 Voice | 🔶 Implemented; microphone permission was granted on the phone — **spoken round-trip still to be confirmed by the owner** |
 | 3 First Android tools | ✅ Acceptance test passed on HONOR X8a (2026-12-14); 2 UI fixes made during testing |
-| 4–10 | Not started |
+| 4 AI research environment | ✅ Acceptance test passed on the laptop (train → checkpoint → interrupt → resume); Colab notebook ready for the owner |
+| 5–10 | Not started |
 
 ## Phase 1 — result on HONOR X8a (release build)
 - Installs and opens. Cold start: **0.64–0.95 s** (debug build: 2.3 s). APK: 1.4 MB.
@@ -117,6 +118,13 @@ keyboard, where Enter can mean Send). Future device tests use taps only and neve
 5. "Send a WhatsApp message to <contact> saying hi" → confirm → WhatsApp chat opens with text.
 6. "Remind me to drink water in 1 hour" → calendar opens with the event → Save.
 7. "Set a timer for 1 minute", "Set an alarm for 7 am", "Volume to 30%", "Flashlight on/off".
+
+## Phase 4 — AI research environment (Track B)
+`ai-research/budlm`: tokenizer (byte-level BPE, special chat/tool tokens), from-scratch Transformer
+(RoPE, RMSNorm, SwiGLU), versioned datasets, resumable training with atomic + rotated checkpoints,
+SIGTERM-safe saving, JSONL metrics with GPU memory, GPU-based config recommendation.
+Tests: 7 pass (incl. exact resume). Laptop run: see `experiments/reports/phase4-tiny-cpu.md`.
+Colab: `colab/scratch-training/bud_scratch_training.ipynb` (owner runs it; data and checkpoints on Drive).
 
 ## Repository
 - Android project moved to `android/` (history preserved; backup tag `stage1-backup`).
