@@ -168,7 +168,7 @@ fun HomeScreen(
                 ActionCardView(pending.id, pending.card!!, enabled = !state.isBusy, handler = actions)
             }
         } else {
-            TaskStatusCard(state, onOpenConversation)
+            TaskStatusCard(state, onOpenConversation, onStop = viewModel::emergencyStop)
         }
         VerticalSpace(12.dp)
 
@@ -204,7 +204,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun TaskStatusCard(state: AssistantUiState, onOpenConversation: () -> Unit) {
+private fun TaskStatusCard(state: AssistantUiState, onOpenConversation: () -> Unit, onStop: () -> Unit) {
     val palette = BudTheme.palette
     GlassPanel(
         Modifier.fillMaxWidth().heightIn(min = 76.dp),
@@ -268,7 +268,11 @@ private fun TaskStatusCard(state: AssistantUiState, onOpenConversation: () -> Un
                 }
             }
             Spacer(Modifier.width(8.dp))
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = palette.textMuted)
+            if (state.isBusy) {
+                TextButton(onClick = onStop) { Text("Stop", color = palette.error) }
+            } else {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = palette.textMuted)
+            }
         }
     }
 }

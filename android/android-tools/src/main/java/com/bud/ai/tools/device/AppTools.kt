@@ -38,6 +38,7 @@ class OpenAppTool(context: Context) : Tool {
         ),
         risk = Risk.SAFE,
         examples = listOf("Open WhatsApp", "Launch YouTube", "Open Calculator"),
+        opensScreen = true,
     )
 
     override fun label(args: ToolArgs) = "Opening ${args.text("name")}"
@@ -101,6 +102,7 @@ class OpenCameraTool(context: Context) : Tool {
         params = listOf(ParamSpec("mode", ParamType.Choice(listOf("photo", "video")), "Photo or video", required = false)),
         risk = Risk.SAFE,
         examples = listOf("Open the camera", "Record a video"),
+        opensScreen = true,
     )
 
     override fun label(args: ToolArgs) = "Opening the camera"

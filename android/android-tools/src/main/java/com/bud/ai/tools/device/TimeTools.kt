@@ -50,6 +50,7 @@ class SetAlarmTool(context: Context) : Tool {
         ),
         risk = Risk.SAFE,
         examples = listOf("Set an alarm for 6:30 am", "Wake me up at 7"),
+        opensScreen = true,
     )
 
     private fun time(args: ToolArgs) = LocalTime.of(args.int("hour"), args.int("minute")).format(timeFormat)
@@ -81,6 +82,7 @@ class SetTimerTool(context: Context) : Tool {
         ),
         risk = Risk.SAFE,
         examples = listOf("Set a timer for 10 minutes", "Timer for 1 hour 30 minutes"),
+        opensScreen = true,
     )
 
     override fun label(args: ToolArgs) = "Starting a ${formatDuration(args.int("seconds"))} timer"
@@ -116,6 +118,7 @@ class CreateReminderTool(context: Context, private val now: () -> LocalDateTime 
         ),
         risk = Risk.SAFE,
         examples = listOf("Remind me to call Mom at 6 pm", "Remind me tomorrow at 9 to pay the bill"),
+        opensScreen = true,
     )
 
     override fun label(args: ToolArgs) = "Creating a reminder"

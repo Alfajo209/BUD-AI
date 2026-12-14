@@ -45,6 +45,11 @@ data class ToolSpec(
     val risk: Risk,
     /** Example phrases, shown on the Capabilities screen. */
     val examples: List<String>,
+    /**
+     * True when the tool brings another app or Android screen to the front. Android blocks background apps
+     * from opening screens, so a multi-step plan may contain at most one of these, run last.
+     */
+    val opensScreen: Boolean = false,
 )
 
 /**

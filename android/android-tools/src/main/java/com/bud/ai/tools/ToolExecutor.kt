@@ -66,6 +66,9 @@ class ToolExecutor(
 
     fun hasPending(token: String): Boolean = synchronized(pending) { token in pending }
 
+    /** Whether the request would bring another app or screen to the front. */
+    fun opensScreen(call: ToolCall): Boolean = registry.tool(call.tool)?.spec?.opensScreen == true
+
     fun label(call: ToolCall): String = when (val v = registry.validate(call)) {
         is Validation.Valid -> v.tool.label(v.args)
         is Validation.Invalid -> "Checking request"

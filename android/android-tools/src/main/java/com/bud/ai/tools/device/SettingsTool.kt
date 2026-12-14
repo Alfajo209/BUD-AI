@@ -59,6 +59,7 @@ class OpenSettingsTool(context: Context) : Tool {
         params = listOf(ParamSpec("page", ParamType.Choice(pages.keys.toList()), "Which settings page")),
         risk = Risk.SAFE,
         examples = listOf("Turn on Wi-Fi", "Open Bluetooth settings", "Display settings"),
+        opensScreen = true,
     )
 
     override fun label(args: ToolArgs) = "Opening ${pages.getValue(args.text("page")).title}"

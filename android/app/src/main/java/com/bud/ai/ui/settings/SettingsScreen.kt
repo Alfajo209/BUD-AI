@@ -103,6 +103,8 @@ fun SettingsScreen(
     val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(container, context))
     val theme by vm.theme.collectAsStateWithLifecycle()
     val settings by vm.settings.collectAsStateWithLifecycle()
+    val server by vm.server.collectAsStateWithLifecycle()
+    val serverCheck by vm.serverCheck.collectAsStateWithLifecycle()
     val assistantState by assistant.uiState.collectAsStateWithLifecycle()
     val palette = BudTheme.palette
     var confirmClear by rememberSaveable { mutableStateOf(false) }
@@ -153,18 +155,23 @@ fun SettingsScreen(
             }
             item {
                 SettingsSection(Icons.Rounded.Memory, "AI configuration") {
-                    InfoRow("Understanding", "On-device rule planner")
+                    InfoRow(
+                        "Understanding",
+                        if (server.config != null && server.enabled) "BUD server" else "On-phone rules",
+                    )
                     InfoRow("Actions", "Tool registry + validation layer")
                     Text(
-                        "Runs entirely on this phone. The planner recognises common phrasings and turns them into " +
-                            "structured tool requests; a separate validation layer checks each one and asks you before " +
-                            "preparing messages. The BUD language model will replace the planner in a later phase.",
+                        "Whatever understands a request, it only produces a structured tool request. A separate validation " +
+                            "layer on this phone checks each one and asks you before preparing messages. Each reply says " +
+                            "what understood it.",
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.textSecondary,
                     )
                     Divider()
-                    ComingLaterRow("BUD language model", "Open-ended conversation and reasoning")
-                    ComingLaterRow("Local / self-hosted server mode", "Choose where the BUD model runs")
+                    ServerSettings(server, serverCheck, vm::pairServer, vm::testServer, vm::setServerEnabled, vm::forgetServer)
+                    Divider()
+                    ComingLaterRow("BUD model on this phone", "Runs the model without any server")
+                    ComingLaterRow("Open conversation", "Free-form chat and reasoning")
                 }
             }
             item {
@@ -246,8 +253,9 @@ fun SettingsScreen(
             item {
                 SettingsSection(Icons.Rounded.Lock, "Privacy") {
                     Text(
-                        "Commands are processed on this device. Conversations are kept in memory only and are cleared when BUD " +
-                            "is closed. Theme and settings choices are stored locally. Nothing is sent to a server.",
+                        "Commands are processed on this device unless you pair your own BUD server (see AI configuration). " +
+                            "Conversations are kept in memory only and are cleared when BUD is closed. Settings are stored " +
+                            "locally; the server access token is encrypted with the Android Keystore. Nothing is sent anywhere else.",
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.textSecondary,
                     )
@@ -262,7 +270,8 @@ fun SettingsScreen(
                     NavRow("Capabilities", "Apps, calls, messages, settings, reminders and device status", onOpenCapabilities)
                     Divider()
                     ComingLaterRow("BUD's own reminders", "Notifications from BUD itself, without the calendar")
-                    ComingLaterRow("Multi-step tasks", "Several actions from one request")
+                    InfoRow("Multi-step tasks", "Up to 4 steps in one request")
+                    InfoRow("Emergency stop", "Stop button while BUD is working")
                 }
             }
             item {
@@ -278,7 +287,7 @@ fun SettingsScreen(
                     Text(BUD_TAGLINE, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
                     VerticalSpace(8.dp)
                     InfoRow("Version", BuildConfig.VERSION_NAME)
-                    InfoRow("Build", "Phase 3 — first Android tools")
+                    InfoRow("Build", "Phase 8 — self-hosted BUD server")
                 }
             }
         }

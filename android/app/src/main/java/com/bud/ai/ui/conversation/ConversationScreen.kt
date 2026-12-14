@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.StopCircle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -84,6 +85,11 @@ fun ConversationScreen(viewModel: AssistantViewModel, onBack: () -> Unit) {
                 )
             },
             actions = {
+                if (state.isBusy || state.pendingMessage != null) {
+                    IconButton(onClick = viewModel::emergencyStop) {
+                        Icon(androidx.compose.material.icons.Icons.Rounded.StopCircle, contentDescription = "Emergency stop", tint = palette.error)
+                    }
+                }
                 if (state.messages.isNotEmpty()) {
                     IconButton(onClick = { confirmClear = true }) {
                         Icon(Icons.Rounded.DeleteOutline, contentDescription = "Clear conversation", tint = palette.textSecondary)

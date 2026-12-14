@@ -14,6 +14,9 @@ sealed interface Plan {
     /** A structured tool request, sent to the executor (validation + permission layer). */
     data class UseTool(val call: ToolCall) : Plan
 
+    /** Several tool requests from one sentence, in the order the user said them. */
+    data class MultiStep(val calls: List<ToolCall>) : Plan
+
     /** Something is missing; ask the user. */
     data class Clarify(val question: String) : Plan
 
@@ -82,7 +85,22 @@ class RulePlanner(private val now: () -> LocalDateTime = LocalDateTime::now) {
         rx("""^(?:open\s+|go to\s+|show\s+)?(?:the\s+)?(?:phone\s+|android\s+)?settings$""") to "settings",
     )
 
+    private val connector = rx("""\s*,?\s*\b(?:and then|then|and also|after that|and)\b\s*""")
+
+    /**
+     * Splits "turn on the flashlight and set a timer for 5 minutes" into steps — but only when every part is
+     * a complete request on its own. Otherwise the sentence is one request ("text Mom saying buy milk and eggs").
+     */
     fun plan(input: String): Plan {
+        val parts = input.trim().split(connector).map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.size in 2..MAX_STEPS) {
+            val plans = parts.map { planOne(it) }
+            if (plans.all { it is Plan.UseTool }) return Plan.MultiStep(plans.map { (it as Plan.UseTool).call })
+        }
+        return planOne(input)
+    }
+
+    private fun planOne(input: String): Plan {
         val raw = input.trim()
         val s = raw.trimEnd('.', '!', '?', ' ')
         if (s.isEmpty()) return Plan.Unsupported(raw)
@@ -132,6 +150,10 @@ class RulePlanner(private val now: () -> LocalDateTime = LocalDateTime::now) {
         if (date.containsMatchIn(lower)) return tool("device_info", "topic" to "date")
         if (greeting.containsMatchIn(lower)) return Plan.Greeting
         return Plan.Unsupported(raw)
+    }
+
+    companion object {
+        const val MAX_STEPS = 4
     }
 
     private fun tool(name: String, vararg args: Pair<String, String>) = Plan.UseTool(ToolCall(name, mapOf(*args)))

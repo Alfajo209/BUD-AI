@@ -1,7 +1,7 @@
 package com.bud.ai.assistant
 
 import com.bud.ai.assistant.understanding.Plan
-import com.bud.ai.assistant.understanding.RulePlanner
+import com.bud.ai.assistant.understanding.Understanding
 import com.bud.ai.tools.Outcome
 import com.bud.ai.tools.ToolCall
 import com.bud.ai.tools.ToolExecutor
@@ -24,9 +24,12 @@ sealed interface EngineEvent {
 
     /** The request needs the user (confirmation, a choice or a permission). Ends this run. */
     data class AwaitingUser(val text: String, val action: PendingAction) : EngineEvent
+
+    /** Who understood the request (and why a fallback happened, if it did). */
+    data class Source(val label: String, val note: String?) : EngineEvent
 }
 
-/** Anything that can answer a request. The BUD model (Phase 5) will replace the planner inside it. */
+/** Anything that can answer a request. */
 interface AssistantEngine {
     fun handle(input: String): Flow<EngineEvent>
 
@@ -40,12 +43,12 @@ interface AssistantEngine {
 }
 
 /**
- * Phase 3 engine: the offline [RulePlanner] turns words into structured tool requests and the
- * [ToolExecutor] (validation + permission layer) decides whether and how they run.
+ * [Understanding] turns words into structured tool requests (BUD model on the owner's server, or on-phone
+ * rules), and the [ToolExecutor] (validation + permission layer) decides whether and how they run.
  * Short pacing delays keep each phase visible on the orb; the work itself is real.
  */
 class ToolEngine(
-    private val planner: RulePlanner,
+    private val understanding: Understanding,
     private val executor: ToolExecutor,
     private val pacingMs: Long = 220,
     private val streamDelayMs: Long = 18,
@@ -54,11 +57,14 @@ class ToolEngine(
     override fun handle(input: String): Flow<EngineEvent> = flow {
         emit(EngineEvent.Phase(OrbState.PROCESSING, "Understanding your request"))
         delay(pacingMs)
-        when (val plan = planner.plan(input)) {
+        val understood = understanding.understand(input)
+        emit(EngineEvent.Source(understood.source.label, understood.note))
+        when (val plan = understood.plan) {
             Plan.Greeting -> reply(GREETING)
             Plan.Help -> reply(helpText())
             is Plan.Clarify -> reply(plan.question)
             is Plan.Unsupported -> reply(UNSUPPORTED)
+            is Plan.MultiStep -> runSteps(plan.calls)
             is Plan.UseTool -> {
                 val label = executor.label(plan.call)
                 emit(EngineEvent.Phase(OrbState.PLANNING, "Planning: $label"))
@@ -106,13 +112,64 @@ class ToolEngine(
         }
     }
 
+    /**
+     * BUD Agent: runs several tool requests in order, checking each result. Steps that only change the phone
+     * (flashlight, volume, reading status) run first; the one step allowed to open another app or screen runs
+     * last, because Android blocks apps from opening screens once they are in the background. A failure stops
+     * the plan and reports exactly what was and wasn't done — nothing is retried behind the user's back.
+     */
+    private suspend fun FlowCollector<EngineEvent>.runSteps(calls: List<ToolCall>) {
+        val (screens, inApp) = calls.partition { executor.opensScreen(it) }
+        if (screens.size > 1) {
+            reply("I can open only one app or screen per request, because Android doesn't let BUD open a second " +
+                "one from the background. Please ask for them one at a time.")
+            return
+        }
+        val ordered = inApp + screens
+        emit(EngineEvent.Phase(OrbState.PLANNING, "Planning ${ordered.size} steps"))
+        delay(pacingMs)
+        val done = mutableListOf<String>()
+        ordered.forEachIndexed { i, call ->
+            val label = "Step ${i + 1} of ${ordered.size}: ${executor.label(call)}"
+            emit(EngineEvent.Phase(OrbState.EXECUTING, label))
+            emit(EngineEvent.Progress(label, i.toFloat() / ordered.size))
+            val summary = done.joinToString("\n") { "✓ $it" }
+            when (val r = executor.run(call)) {
+                is ToolResult.Done -> done += r.message
+                is ToolResult.Failed -> {
+                    val notDone = ordered.drop(i + 1).map { executor.label(it) }
+                    val text = buildString {
+                        if (done.isNotEmpty()) append(summary).append("\n")
+                        append("✗ Step ${i + 1} failed: ${r.message}")
+                        if (notDone.isNotEmpty()) append("\nNot done: ${notDone.joinToString()}.")
+                    }
+                    emit(EngineEvent.Failed(text, retryable = false))
+                    return
+                }
+                // Only the last step can need the user (it is the only one that opens a screen).
+                is ToolResult.NeedsConfirmation -> return emit(
+                    EngineEvent.AwaitingUser(prefix(summary) + r.prompt, PendingAction.Confirm(r.token, r.title, r.details, r.confirmLabel)),
+                )
+                is ToolResult.NeedsChoice -> return emit(EngineEvent.AwaitingUser(prefix(summary) + r.prompt, PendingAction.Choose(r.options)))
+                is ToolResult.NeedsPermission -> return emit(
+                    EngineEvent.AwaitingUser(prefix(summary) + r.reason, PendingAction.Permission(r.permission, r.label, r.call)),
+                )
+            }
+        }
+        emit(EngineEvent.Progress("All ${ordered.size} steps", 1f))
+        stream(done.joinToString("\n") { "✓ $it" })
+        emit(EngineEvent.Completed(if (screens.isNotEmpty()) Outcome.HANDED_OFF else Outcome.VERIFIED))
+    }
+
+    private fun prefix(summary: String) = if (summary.isEmpty()) "" else "$summary\n"
+
     private suspend fun FlowCollector<EngineEvent>.reply(text: String) {
         stream(text)
         emit(EngineEvent.Completed())
     }
 
     private suspend fun FlowCollector<EngineEvent>.stream(text: String) {
-        val words = text.split(" ")
+        val words = text.split(" ")  // newlines stay inside words, so multi-line summaries keep their lines
         words.forEachIndexed { i, w ->
             emit(EngineEvent.Chunk(if (i == words.lastIndex) w else "$w "))
             delay(streamDelayMs)

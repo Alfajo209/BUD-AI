@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Only used to reach the owner's own BUD server after pairing (Settings > BUD server). Nothing else. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- Lets BUD check whether a speech recognizer / TTS engine is installed (Android 11+ package visibility). -->
     <queries>
         <intent>

@@ -14,6 +14,7 @@ import com.bud.ai.assistant.EngineEvent
 import com.bud.ai.assistant.OrbState
 import com.bud.ai.assistant.PendingAction
 import com.bud.ai.assistant.ToolEngine
+import com.bud.ai.assistant.understanding.RoutedUnderstanding
 import com.bud.ai.assistant.understanding.RulePlanner
 import com.bud.ai.assistant.Sender
 import com.bud.ai.assistant.TaskProgress
@@ -345,6 +346,27 @@ class AssistantViewModel(
 
     private fun speechStyle(): SpeechStyle = settings.value.let { SpeechStyle(it.speechRate, it.speechPitch, it.voiceName) }
 
+    /**
+     * Emergency stop: cancels the running request or plan, listening and speech, and drops any request that
+     * is waiting for confirmation, so nothing more can happen until the user asks again.
+     */
+    fun emergencyStop() {
+        runJob?.cancel()
+        listenJob?.cancel()
+        settleJob?.cancel()
+        speechOut.stop()
+        _micLevel.value = 0f
+        core.value.pendingMessage?.let { resolveCard(it.id, ActionStatus.EXPIRED, note = "Stopped") }
+        core.update { s ->
+            s.copy(
+                isBusy = false, activeTask = null, voice = VoiceUiState(onDevice = s.voice.onDevice),
+                orbState = OrbState.IDLE, statusText = "Stopped", lastTask = TaskProgress("Emergency stop", null),
+                messages = s.messages.map { if (it.isStreaming) it.copy(isStreaming = false) else it },
+            )
+        }
+        reply("Stopped. Nothing else will run.", fromVoice = false)
+    }
+
     fun clearConversation() {
         core.value.messages.forEach { m ->
             val action = m.card?.action
@@ -365,10 +387,13 @@ class AssistantViewModel(
         runJob = viewModelScope.launch {
             val reply = StringBuilder()
             var task: TaskProgress? = null
-            core.update { it.copy(isBusy = true) }
+            core.update { it.copy(isBusy = true, lastTask = null) }
             source.collect { event ->
                 when (event) {
                     is EngineEvent.Phase -> core.update { it.copy(orbState = event.state, statusText = event.label) }
+                    is EngineEvent.Source -> upsertReply(replyId) {
+                        it.copy(via = if (event.note == null) event.label else "${event.label} · ${event.note}", isStreaming = true)
+                    }
                     is EngineEvent.Progress -> {
                         task = TaskProgress(event.label, event.fraction)
                         core.update { it.copy(orbState = OrbState.EXECUTING, activeTask = task) }
@@ -470,7 +495,7 @@ class AssistantViewModel(
         fun factory(container: AppContainer, context: Context) = viewModelFactory {
             initializer {
                 AssistantViewModel(
-                    engine = ToolEngine(RulePlanner(), container.tools),
+                    engine = ToolEngine(RoutedUnderstanding(RulePlanner(), container::serverPlanner), container.tools),
                     speechIn = SpeechInput(context.applicationContext),
                     speechOut = SpeechOutput(context.applicationContext),
                     settingsRepository = container.settingsRepository,

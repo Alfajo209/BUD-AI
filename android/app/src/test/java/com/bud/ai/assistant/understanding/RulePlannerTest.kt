@@ -113,6 +113,24 @@ class RulePlannerTest {
     }
 
     @Test
+    fun `multi-step requests are split only when every part is a request`() {
+        assertEquals(
+            Plan.MultiStep(listOf(tool("flashlight", "state" to "on"), tool("set_timer", "seconds" to "300"))),
+            planner.plan("turn on the flashlight and set a timer for 5 minutes"),
+        )
+        assertEquals(
+            Plan.MultiStep(listOf(tool("set_volume", "level" to "50"), tool("open_app", "name" to "YouTube"))),
+            planner.plan("set volume to 50% then open YouTube"),
+        )
+        // "and" inside a message is not a second step.
+        assertEquals(
+            tool("prepare_message", "recipient" to "Mom", "message" to "buy milk and eggs", "app" to "sms"),
+            call("text Mom saying buy milk and eggs"),
+        )
+        assertEquals(tool("open_app", "name" to "Tom and Jerry"), call("open Tom and Jerry"))
+    }
+
+    @Test
     fun `conversation and unknown requests`() {
         assertEquals(Plan.Help, planner.plan("help"))
         assertEquals(Plan.Help, planner.plan("What can you do?"))

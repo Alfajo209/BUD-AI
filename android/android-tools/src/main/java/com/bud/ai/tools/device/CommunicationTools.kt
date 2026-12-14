@@ -117,6 +117,7 @@ class PrepareCallTool(context: Context, contacts: ContactLookup) : Tool {
         ),
         risk = Risk.SAFE,
         examples = listOf("Call Mom", "Dial 98765 43210"),
+        opensScreen = true,
     )
 
     override fun label(args: ToolArgs) = "Preparing a call to ${args.textOrNull("name") ?: args.text("recipient")}"
@@ -173,6 +174,7 @@ class PrepareMessageTool(context: Context, contacts: ContactLookup) : Tool {
         ),
         risk = Risk.CONFIRM,
         examples = listOf("Text Mom saying I'm on my way", "Send a WhatsApp message to Ravi saying see you at 6"),
+        opensScreen = true,
     )
 
     private fun whatsAppPackage(): String? = WHATSAPP_PACKAGES.firstOrNull {

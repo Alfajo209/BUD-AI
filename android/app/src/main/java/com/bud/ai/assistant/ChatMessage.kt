@@ -51,4 +51,6 @@ data class ChatMessage(
     val card: ActionCard? = null,
     /** How far BUD could check the result of a tool. */
     val outcome: Outcome? = null,
+    /** Who understood the request, e.g. "On-phone rules", plus a fallback note when there was one. */
+    val via: String? = null,
 )

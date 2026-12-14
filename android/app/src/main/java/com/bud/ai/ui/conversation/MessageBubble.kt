@@ -118,6 +118,9 @@ fun MessageBubble(
                 if (card != null && actions != null) {
                     ActionCardView(message.id, card, actionsEnabled, actions, Modifier.padding(top = 10.dp))
                 }
+                message.via?.let {
+                    Text(it, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelSmall, color = palette.textMuted)
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (showTimestamp) {
