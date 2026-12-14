@@ -1,13 +1,14 @@
 # BUD AI — Project status
 
-_Last updated: 2026-12-13_
+_Last updated: 2026-12-14_
 
 | Phase | State |
 |---|---|
 | 0 Research & audit | ✅ Complete — audit approved; facts recorded in `documentation/` |
 | 1 Android foundation | ✅ Acceptance test passed on HONOR X8a |
 | 2 Voice | 🔶 Implemented and built — **acceptance test (speak → spoken reply) pending on the phone by the owner** |
-| 3–10 | Not started |
+| 3 First Android tools | 🔶 Implemented, built, unit-tested — **acceptance test on the phone pending** (phone not connected) |
+| 4–10 | Not started |
 
 ## Phase 1 — result on HONOR X8a (release build)
 - Installs and opens. Cold start: **0.64–0.95 s** (debug build: 2.3 s). APK: 1.4 MB.
@@ -54,6 +55,44 @@ Not yet verified on the phone: recognition, spoken replies, on-device recogniser
 Deferred decisions: Hilt is not introduced yet (two modules, manual DI is simpler for now — revisit when
 `agent`/`memory` modules arrive). Offline engines (Vosk / whisper.cpp) are evaluated later if Google's
 on-device recogniser proves inadequate for Indian English.
+
+## Phase 3 — First Android tools (implemented)
+New Gradle module `android/android-tools` (no UI):
+- `ToolSpec` / `ToolCall` / `ToolResult` — the structured tool-request format the BUD model will emit in Phase 5
+  (`{"tool": "open_app", "args": {"name": "WhatsApp"}}`).
+- `ToolRegistry` — schema validation of every request. `ToolExecutor` — the validation + permission layer:
+  resolve → (confirm) → execute → report; one-time, expiring confirmation tokens.
+- Tools (11): `open_app`, `open_camera`, `open_settings` (16 pages/panels), `flashlight` (verified),
+  `set_volume` (verified), `device_info` (battery/storage/time/date), `prepare_call` (dialer),
+  `prepare_message` (SMS or WhatsApp, **asks first**), `set_alarm`, `set_timer` (Clock app),
+  `create_reminder` (calendar event).
+
+App:
+- `RulePlanner` + `TimeParser` (offline understanding until the Phase 5 model) produce the same `ToolCall`s.
+- `ToolEngine` replaces the Stage 1 `LocalCommandEngine`; old `CommandParser`/`DeviceActions` removed —
+  every Stage 1 command still works through the new tools.
+- Confirmation, choice (e.g. two contacts) and permission cards in Conversation and on Home; spoken
+  "yes"/"no"/"the second one" answer them. New orb state **Waiting for confirmation** (amber halo, 30 fps).
+- Capabilities screen generated from the registry (only tools available on this phone).
+- Settings: Contacts permission status/allow, confirmation policy, link to Capabilities.
+- Permissions added: `READ_CONTACTS` (runtime, only when a name is used), `SET_ALARM` (normal).
+  Package visibility: launcher apps + WhatsApp only (no QUERY_ALL_PACKAGES).
+- Unit tests: 18 in `android-tools` (validation, confirm-once, expiry, decline, app matching, phone numbers),
+  16 in `app` (planner phrasings for apps/settings/calls/messages/reminders/alarms/timers, time parsing).
+
+Limits (honest): BUD never sends, calls or saves by itself — the opened app finishes the action. WhatsApp
+needs a number with a country code (taken from the SIM country when possible). BUD-owned reminder
+notifications and multi-step tasks come later.
+
+### Phase 3 acceptance test (to run on the HONOR X8a)
+1. "Open YouTube" → YouTube opens. "Open Instagrm" (missing app) → honest "couldn't find" message.
+2. "Turn on Wi-Fi" → Wi-Fi settings open with an explanation.
+3. "Call Mom" → Contacts permission card → Allow → dialer shows Mom's number (not called).
+4. "Text Mom saying I'm on my way" → confirmation card + amber orb → Cancel → nothing opens.
+   Repeat → say "yes" → Messages opens with the text; press Send yourself.
+5. "Send a WhatsApp message to <contact> saying hi" → confirm → WhatsApp chat opens with text.
+6. "Remind me to drink water in 1 hour" → calendar opens with the event → Save.
+7. "Set a timer for 1 minute", "Set an alarm for 7 am", "Volume to 30%", "Flashlight on/off".
 
 ## Repository
 - Android project moved to `android/` (history preserved; backup tag `stage1-backup`).

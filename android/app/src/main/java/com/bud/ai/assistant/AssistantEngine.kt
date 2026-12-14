@@ -1,11 +1,17 @@
 package com.bud.ai.assistant
 
+import com.bud.ai.assistant.understanding.Plan
+import com.bud.ai.assistant.understanding.RulePlanner
+import com.bud.ai.tools.Outcome
+import com.bud.ai.tools.ToolCall
+import com.bud.ai.tools.ToolExecutor
+import com.bud.ai.tools.ToolResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
-import java.text.DateFormat
-import java.util.Date
 
 /** Events emitted while BUD handles one request. The UI and orb are driven only by these. */
 sealed interface EngineEvent {
@@ -13,82 +19,115 @@ sealed interface EngineEvent {
     data class Progress(val label: String, val fraction: Float?) : EngineEvent
     /** A streamed piece of the reply text. */
     data class Chunk(val text: String) : EngineEvent
-    data object Completed : EngineEvent
-    data class Failed(val message: String) : EngineEvent
+    data class Completed(val outcome: Outcome? = null) : EngineEvent
+    data class Failed(val message: String, val retryable: Boolean = true) : EngineEvent
+
+    /** The request needs the user (confirmation, a choice or a permission). Ends this run. */
+    data class AwaitingUser(val text: String, val action: PendingAction) : EngineEvent
 }
 
-/** Anything that can answer a request. A language-model engine can replace this in a later stage. */
+/** Anything that can answer a request. The BUD model (Phase 5) will replace the planner inside it. */
 interface AssistantEngine {
     fun handle(input: String): Flow<EngineEvent>
+
+    /** Runs a tool request chosen by the user (a choice card) or re-run after a permission grant. */
+    fun runTool(call: ToolCall): Flow<EngineEvent>
+
+    /** Runs a request the user confirmed. */
+    fun confirm(token: String): Flow<EngineEvent>
+
+    fun decline(token: String)
 }
 
 /**
- * Stage 1 engine: understands a fixed set of device commands and executes them on the phone.
+ * Phase 3 engine: the offline [RulePlanner] turns words into structured tool requests and the
+ * [ToolExecutor] (validation + permission layer) decides whether and how they run.
  * Short pacing delays keep each phase visible on the orb; the work itself is real.
  */
-class LocalCommandEngine(
-    private val actions: DeviceActions,
-    private val pacingMs: Long = 280,
-    private val streamDelayMs: Long = 22,
+class ToolEngine(
+    private val planner: RulePlanner,
+    private val executor: ToolExecutor,
+    private val pacingMs: Long = 220,
+    private val streamDelayMs: Long = 18,
 ) : AssistantEngine {
 
     override fun handle(input: String): Flow<EngineEvent> = flow {
         emit(EngineEvent.Phase(OrbState.PROCESSING, "Understanding your request"))
         delay(pacingMs)
-        val command = CommandParser.parse(input)
+        when (val plan = planner.plan(input)) {
+            Plan.Greeting -> reply(GREETING)
+            Plan.Help -> reply(helpText())
+            is Plan.Clarify -> reply(plan.question)
+            is Plan.Unsupported -> reply(UNSUPPORTED)
+            is Plan.UseTool -> {
+                val label = executor.label(plan.call)
+                emit(EngineEvent.Phase(OrbState.PLANNING, "Planning: $label"))
+                delay(pacingMs)
+                execute(label) { executor.run(plan.call) }
+            }
+        }
+    }.guarded()
 
-        emit(EngineEvent.Phase(OrbState.PLANNING, "Planning: ${command.taskLabel()}"))
-        delay(pacingMs)
+    override fun runTool(call: ToolCall): Flow<EngineEvent> = flow {
+        execute(executor.label(call)) { executor.run(call) }
+    }.guarded()
 
-        emit(EngineEvent.Phase(OrbState.EXECUTING, command.taskLabel()))
-        emit(EngineEvent.Progress(command.taskLabel(), 0f))
-        delay(pacingMs / 2)
-        val reply = execute(command)
-        emit(EngineEvent.Progress(command.taskLabel(), 1f))
+    override fun confirm(token: String): Flow<EngineEvent> = flow {
+        execute("Carrying out your request") { executor.confirm(token) }
+    }.guarded()
 
-        // Stream the reply word by word.
-        val words = reply.split(" ")
+    override fun decline(token: String) = executor.decline(token)
+
+    /** Built from the tools this phone can really run, so it never lists something BUD can't do. */
+    fun helpText(): String {
+        val titles = executor.registry.available().map { it.spec.title.replaceFirstChar { c -> c.lowercase() } }
+        val list = if (titles.size > 1) titles.dropLast(1).joinToString(", ") + " and " + titles.last() else titles.joinToString()
+        return "Here's what I can do right now: $list. I always ask before preparing a message. " +
+            "Open Capabilities from the home screen for examples."
+    }
+
+    private suspend fun FlowCollector<EngineEvent>.execute(label: String, block: suspend () -> ToolResult) {
+        emit(EngineEvent.Phase(OrbState.EXECUTING, label))
+        emit(EngineEvent.Progress(label, null))
+        when (val r = block()) {
+            is ToolResult.Done -> {
+                emit(EngineEvent.Progress(label, 1f))
+                stream(r.message)
+                emit(EngineEvent.Completed(r.outcome))
+            }
+            is ToolResult.NeedsConfirmation -> emit(
+                EngineEvent.AwaitingUser(r.prompt, PendingAction.Confirm(r.token, r.title, r.details, r.confirmLabel)),
+            )
+            is ToolResult.NeedsChoice -> emit(EngineEvent.AwaitingUser(r.prompt, PendingAction.Choose(r.options)))
+            is ToolResult.NeedsPermission -> emit(
+                EngineEvent.AwaitingUser(r.reason, PendingAction.Permission(r.permission, r.label, r.call)),
+            )
+            is ToolResult.Failed -> emit(EngineEvent.Failed(r.message, r.retryable))
+        }
+    }
+
+    private suspend fun FlowCollector<EngineEvent>.reply(text: String) {
+        stream(text)
+        emit(EngineEvent.Completed())
+    }
+
+    private suspend fun FlowCollector<EngineEvent>.stream(text: String) {
+        val words = text.split(" ")
         words.forEachIndexed { i, w ->
             emit(EngineEvent.Chunk(if (i == words.lastIndex) w else "$w "))
             delay(streamDelayMs)
         }
-        emit(EngineEvent.Completed)
-    }.catch { e ->
-        emit(EngineEvent.Failed(if (e is ActionFailedException) e.message.orEmpty() else "Unexpected error: ${e.message}"))
     }
 
-    private fun execute(command: DeviceCommand): String = when (command) {
-        DeviceCommand.Greeting -> "Hello! I'm BUD. Try a quick action, or say \"help\" to see what I can do today."
-        DeviceCommand.Help -> HELP_TEXT
-        DeviceCommand.Time -> "It's ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())}."
-        DeviceCommand.Date -> "Today is ${DateFormat.getDateInstance(DateFormat.FULL).format(Date())}."
-        DeviceCommand.Battery -> actions.batteryStatus()
-        DeviceCommand.Storage -> actions.storageStatus()
-        is DeviceCommand.Flashlight -> if (actions.setFlashlight(command.turnOn)) "Flashlight is on." else "Flashlight is off."
-        DeviceCommand.OpenCamera -> { actions.openCamera(); "Opening the camera." }
-        DeviceCommand.WifiSettings -> { actions.openWifiSettings(); "Opening Wi-Fi settings." }
-        DeviceCommand.BluetoothSettings -> { actions.openBluetoothSettings(); "Opening Bluetooth settings." }
-        is DeviceCommand.Unsupported ->
-            "I can't handle that yet. Open conversation with an AI model arrives in a later stage of BUD. " +
-                "For now, say \"help\" to see the device commands I can run."
+    private fun Flow<EngineEvent>.guarded() = catch { e ->
+        if (e is CancellationException) throw e
+        emit(EngineEvent.Failed("Unexpected error: ${e.message ?: e.javaClass.simpleName}"))
     }
 
     companion object {
-        const val HELP_TEXT = "Here's what I can do right now: check the time or date, report battery and storage, " +
-            "turn the flashlight on or off, open the camera, and open Wi-Fi or Bluetooth settings."
+        const val GREETING = "Hello! I'm BUD. Ask me to open an app, prepare a call or message, set a reminder, " +
+            "or say \"help\" to see everything I can do."
+        const val UNSUPPORTED = "I can't do that yet. Open conversation needs the BUD language model, which arrives " +
+            "in a later phase. Say \"help\" to see what I can do now."
     }
-}
-
-fun DeviceCommand.taskLabel(): String = when (this) {
-    DeviceCommand.Greeting -> "Saying hello"
-    DeviceCommand.Help -> "Listing commands"
-    DeviceCommand.Time -> "Checking the time"
-    DeviceCommand.Date -> "Checking the date"
-    DeviceCommand.Battery -> "Reading battery status"
-    DeviceCommand.Storage -> "Reading storage"
-    is DeviceCommand.Flashlight -> "Switching the flashlight"
-    DeviceCommand.OpenCamera -> "Opening the camera"
-    DeviceCommand.WifiSettings -> "Opening Wi-Fi settings"
-    DeviceCommand.BluetoothSettings -> "Opening Bluetooth settings"
-    is DeviceCommand.Unsupported -> "Reviewing request"
 }

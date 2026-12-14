@@ -21,6 +21,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.bud.ai.AppContainer
 import com.bud.ai.ui.assistant.AssistantViewModel
+import com.bud.ai.ui.capabilities.CapabilitiesScreen
 import com.bud.ai.ui.components.CosmicBackground
 import com.bud.ai.ui.conversation.ConversationScreen
 import com.bud.ai.ui.home.HomeScreen
@@ -34,6 +35,7 @@ object Routes {
     const val CONVERSATION = "conversation"
     const val SETTINGS = "settings"
     const val THEME_STUDIO = "theme_studio"
+    const val CAPABILITIES = "capabilities"
 }
 
 /** Root of BUD's UI: one shared cosmic background behind all screens. */
@@ -60,6 +62,7 @@ fun BudApp(container: AppContainer) {
                     viewModel = assistant,
                     onOpenConversation = { entry.ifResumed { nav.navigate(Routes.CONVERSATION) } },
                     onOpenSettings = { entry.ifResumed { nav.navigate(Routes.SETTINGS) } },
+                    onOpenCapabilities = { entry.ifResumed { nav.navigate(Routes.CAPABILITIES) } },
                 )
             }
             composable(Routes.CONVERSATION) { entry ->
@@ -71,7 +74,11 @@ fun BudApp(container: AppContainer) {
                     assistant = assistant,
                     onBack = { entry.ifResumed { nav.popBackStack() } },
                     onOpenThemeStudio = { entry.ifResumed { nav.navigate(Routes.THEME_STUDIO) } },
+                    onOpenCapabilities = { entry.ifResumed { nav.navigate(Routes.CAPABILITIES) } },
                 )
+            }
+            composable(Routes.CAPABILITIES) { entry ->
+                CapabilitiesScreen(container, onBack = { entry.ifResumed { nav.popBackStack() } })
             }
             composable(Routes.THEME_STUDIO) { entry ->
                 ThemeStudioScreen(container, onBack = { entry.ifResumed { nav.popBackStack() } })

@@ -43,6 +43,9 @@ import androidx.compose.ui.unit.dp
 import com.bud.ai.assistant.ChatMessage
 import com.bud.ai.assistant.Sender
 import com.bud.ai.assistant.TaskProgress
+import com.bud.ai.tools.Outcome
+import com.bud.ai.ui.components.ActionCardView
+import com.bud.ai.ui.components.ActionHandler
 import com.bud.ai.ui.components.BudLogo
 import com.bud.ai.ui.theme.BudShape
 import com.bud.ai.ui.theme.BudTheme
@@ -58,6 +61,8 @@ fun MessageBubble(
     retryEnabled: Boolean,
     onToggleSpeak: () -> Unit,
     onRetry: () -> Unit,
+    actions: ActionHandler? = null,
+    actionsEnabled: Boolean = true,
 ) {
     val palette = BudTheme.palette
     val time = remember(message.timestamp) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(message.timestamp)) }
@@ -109,10 +114,19 @@ fun MessageBubble(
                         color = palette.textPrimary,
                     )
                 }
+                val card = message.card
+                if (card != null && actions != null) {
+                    ActionCardView(message.id, card, actionsEnabled, actions, Modifier.padding(top = 10.dp))
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (showTimestamp) {
                     Text(time, Modifier.padding(start = 6.dp, end = 4.dp), style = MaterialTheme.typography.labelSmall, color = palette.textMuted)
+                }
+                when (message.outcome) {
+                    Outcome.VERIFIED -> OutcomeTag("Checked")
+                    Outcome.HANDED_OFF -> OutcomeTag("Finish in the opened app")
+                    else -> Unit
                 }
                 if (message.isError && message.retryCommand != null) {
                     TextButton(onClick = onRetry, enabled = retryEnabled) {
@@ -134,6 +148,11 @@ fun MessageBubble(
             }
         }
     }
+}
+
+@Composable
+private fun OutcomeTag(text: String) {
+    Text(text, Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.labelSmall, color = BudTheme.palette.textMuted)
 }
 
 @Composable

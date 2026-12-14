@@ -2,11 +2,11 @@ package com.bud.ai
 
 import android.app.Application
 import android.content.Context
-import com.bud.ai.assistant.DeviceActions
 import com.bud.ai.data.preferences.AssistantSettingsRepository
 import com.bud.ai.data.preferences.ThemeRepository
 import com.bud.ai.data.preferences.WallpaperStore
 import com.bud.ai.data.preferences.budDataStore
+import com.bud.ai.tools.device.BudTools
 
 class BudApplication : Application() {
     lateinit var container: AppContainer
@@ -23,5 +23,6 @@ class AppContainer(context: Context) {
     val themeRepository = ThemeRepository(context.budDataStore)
     val settingsRepository = AssistantSettingsRepository(context.budDataStore)
     val wallpaperStore = WallpaperStore(context)
-    val deviceActions by lazy { DeviceActions(context) }
+    /** Tool registry wrapped in the executor (validation + confirmation layer). */
+    val tools by lazy { BudTools.create(context) }
 }

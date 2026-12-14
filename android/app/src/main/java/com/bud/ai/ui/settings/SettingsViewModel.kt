@@ -16,19 +16,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** Real capabilities of this device, shown in Settings. */
-data class DeviceCapabilities(val flashlight: Boolean)
-
 class SettingsViewModel(private val container: AppContainer, context: Context) : ViewModel() {
 
     val theme: StateFlow<ThemePreferences> = container.themeRepository.preferences
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ThemePreferences())
     val settings: StateFlow<AssistantSettings> = container.settingsRepository.settings
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AssistantSettings())
-
-    val capabilities = DeviceCapabilities(
-        flashlight = container.deviceActions.hasFlashlight,
-    )
 
     fun setThemeMode(mode: ThemeMode) = viewModelScope.launch { container.themeRepository.setThemeMode(mode) }
     fun setAnimations(enabled: Boolean) = viewModelScope.launch { container.themeRepository.setAnimationsEnabled(enabled) }

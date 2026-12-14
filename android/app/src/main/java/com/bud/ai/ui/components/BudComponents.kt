@@ -117,6 +117,7 @@ fun StatusPill(state: OrbState, text: String, modifier: Modifier = Modifier) {
     val dot = when (state) {
         OrbState.ERROR -> palette.error
         OrbState.SUCCESS -> palette.success
+        OrbState.WAITING_CONFIRMATION -> com.bud.ai.ui.theme.BudColors.Attention
         OrbState.IDLE -> palette.textMuted
         else -> palette.accentText
     }

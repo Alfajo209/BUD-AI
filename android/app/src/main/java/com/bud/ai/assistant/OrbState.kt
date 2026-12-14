@@ -8,6 +8,7 @@ enum class OrbState(val statusLabel: String) {
     PLANNING("Planning…"),
     EXECUTING("Working…"),
     SPEAKING("Speaking…"),
+    WAITING_CONFIRMATION("Waiting for confirmation"),
     SUCCESS("Done"),
     ERROR("Something went wrong"),
 }

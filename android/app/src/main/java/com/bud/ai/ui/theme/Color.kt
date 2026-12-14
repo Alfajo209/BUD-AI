@@ -32,6 +32,8 @@ object BudColors {
     val Success = Color(0xFF34D399)
     val Error = Color(0xFFF26D6D)
     val ErrorOnLight = Color(0xFFC62E3A)
+    /** Waiting for the user (confirmation cards, orb halo). */
+    val Attention = Color(0xFFFFB547)
 
     /** BUD logo gradient: red, yellow, green, blue. */
     val LogoRed = Color(0xFFFF4D5E)

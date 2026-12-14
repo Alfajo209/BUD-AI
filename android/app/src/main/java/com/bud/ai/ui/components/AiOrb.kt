@@ -71,7 +71,7 @@ fun AiOrb(
 ) {
     val palette = BudTheme.palette
     // Idle and error motion is slow: 30 fps is enough. Active states get 60 fps.
-    val calm = state == OrbState.IDLE || state == OrbState.ERROR
+    val calm = state == OrbState.IDLE || state == OrbState.ERROR || state == OrbState.WAITING_CONFIRMATION
     val clock = rememberAnimationClock(animationsEnabled, maxFps = if (calm) 30 else 60)
     val scratch = remember { OrbScratch() }
     // Time the current state began; read without subscribing so the clock never recomposes us.
@@ -80,6 +80,7 @@ fun AiOrb(
     val targetColor = when (state) {
         OrbState.ERROR -> palette.error
         OrbState.SUCCESS -> lerp(palette.accent, palette.success, 0.55f)
+        OrbState.WAITING_CONFIRMATION -> lerp(palette.accent, BudColors.Attention, 0.6f)
         else -> palette.accent
     }
     val color by animateColorAsState(targetColor, tween(600), label = "orbColor")
@@ -91,6 +92,7 @@ fun AiOrb(
             OrbState.PLANNING -> 0.75f
             OrbState.EXECUTING -> 0.85f
             OrbState.SPEAKING -> 0.9f
+            OrbState.WAITING_CONFIRMATION -> 0.6f
             OrbState.SUCCESS -> 0.8f
             OrbState.ERROR -> 0.45f
         },
@@ -105,6 +107,7 @@ fun AiOrb(
             OrbState.PLANNING -> 0.9f
             OrbState.EXECUTING -> 1.3f
             OrbState.SPEAKING -> 1.1f
+            OrbState.WAITING_CONFIRMATION -> 0.4f
             OrbState.SUCCESS -> 0.6f
             OrbState.ERROR -> 0.2f
         },
@@ -162,6 +165,7 @@ private fun breathe(state: OrbState, t: Float, e: Float): Float = when (state) {
     OrbState.SPEAKING -> 1f + 0.045f * abs(sin(t * 5.2f)) * (0.6f + 0.4f * sin(t * 1.7f))
     OrbState.SUCCESS -> 1f + 0.06f * (1f - (e / 0.6f)).coerceIn(0f, 1f)
     OrbState.ERROR -> 1f + 0.012f * sin(t * 2f)
+    OrbState.WAITING_CONFIRMATION -> 1f + 0.025f * sin(t * 1.8f)
     else -> 1f + 0.015f * sin(t * 2.2f)
 }
 
@@ -204,6 +208,7 @@ private fun DrawScope.drawOrbBody(
             OrbState.SPEAKING -> drawSpeechWave(c, r, t, scratch)
             OrbState.SUCCESS -> drawSuccess(c, r, e, scratch)
             OrbState.ERROR -> drawError(c, r, t)
+            OrbState.WAITING_CONFIRMATION -> drawWaitingHalo(c, r, t)
             OrbState.IDLE -> Unit
         }
     }
@@ -279,6 +284,13 @@ private fun DrawScope.drawCore(style: OrbStyle, c: Color, r: Float, phase: Float
             )
         }
     }
+}
+
+/** Waiting for the user: a slow, steady halo — "your turn". */
+private fun DrawScope.drawWaitingHalo(c: Color, r: Float, t: Float) {
+    val pulse = 0.5f + 0.5f * sin(t * 1.8f)
+    drawCircle(c.copy(alpha = 0.25f + 0.4f * pulse), radius = r * (1.16f + 0.04f * pulse), style = Stroke(2.dp.toPx()))
+    drawCircle(c.copy(alpha = 0.12f + 0.15f * pulse), radius = r * (1.32f + 0.06f * pulse), style = Stroke(1.dp.toPx()))
 }
 
 private fun DrawScope.drawListeningRings(c: Color, r: Float, t: Float, animated: Boolean) {

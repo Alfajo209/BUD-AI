@@ -45,11 +45,12 @@ import com.bud.ai.ui.components.BudLogo
 import com.bud.ai.ui.components.BudTopBar
 import com.bud.ai.ui.components.CommandInputBar
 import com.bud.ai.ui.components.VerticalSpace
+import com.bud.ai.ui.components.rememberActionHandler
 import com.bud.ai.ui.components.rememberMicController
 import androidx.compose.foundation.clickable
 import com.bud.ai.ui.theme.BudTheme
 
-private val suggestions = listOf("Help", "What time is it?", "Battery status", "Flashlight on", "Storage")
+private val suggestions = listOf("Help", "Open YouTube", "Set a timer for 5 minutes", "Remind me to drink water in 1 hour", "Battery status")
 
 @Composable
 fun ConversationScreen(viewModel: AssistantViewModel, onBack: () -> Unit) {
@@ -59,12 +60,13 @@ fun ConversationScreen(viewModel: AssistantViewModel, onBack: () -> Unit) {
     val palette = BudTheme.palette
     val listState = rememberLazyListState()
     val mic = rememberMicController(viewModel)
+    val actions = rememberActionHandler(viewModel)
     val showTyping = state.isBusy && state.messages.lastOrNull()?.sender == Sender.USER
     val showLive = state.voice.listening
     val itemCount = state.messages.size + (if (showTyping) 1 else 0) + (if (showLive) 1 else 0)
 
     // Keep the newest message (including streamed text) in view.
-    LaunchedEffect(itemCount, state.messages.lastOrNull()?.text?.length, state.voice.partial.length) {
+    LaunchedEffect(itemCount, state.messages.lastOrNull()?.text?.length, state.messages.lastOrNull()?.card, state.voice.partial.length) {
         if (itemCount > 0) listState.animateScrollToItem(itemCount - 1)
     }
 
@@ -109,6 +111,8 @@ fun ConversationScreen(viewModel: AssistantViewModel, onBack: () -> Unit) {
                             retryEnabled = !state.isBusy,
                             onToggleSpeak = { viewModel.toggleSpeak(message.id) },
                             onRetry = { viewModel.retry(message.id) },
+                            actions = actions,
+                            actionsEnabled = !state.isBusy,
                         )
                     }
                     if (showTyping) {

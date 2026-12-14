@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Asked at runtime, only when you call or message someone by name. Used to look the name up on the phone. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- Normal (install-time) permission required to hand an alarm or timer to the Clock app. -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+
+    <queries>
+        <!-- "Open <app>": lets BUD see apps that appear in the app drawer (not all packages). -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- WhatsApp message preparation. -->
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
+    </queries>
+</manifest>

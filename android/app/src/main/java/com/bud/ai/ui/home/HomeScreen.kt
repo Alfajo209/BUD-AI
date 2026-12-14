@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +59,8 @@ import com.bud.ai.ui.components.CommandInputBar
 import com.bud.ai.ui.components.GlassPanel
 import com.bud.ai.ui.components.StatusPill
 import com.bud.ai.ui.components.VerticalSpace
+import com.bud.ai.ui.components.ActionCardView
+import com.bud.ai.ui.components.rememberActionHandler
 import com.bud.ai.ui.components.rememberMicController
 import com.bud.ai.ui.assistant.VoiceUiState
 import androidx.compose.material3.TextButton
@@ -78,11 +81,13 @@ fun HomeScreen(
     viewModel: AssistantViewModel,
     onOpenConversation: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenCapabilities: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var input by rememberSaveable { mutableStateOf("") }
     val palette = BudTheme.palette
     val mic = rememberMicController(viewModel)
+    val actions = rememberActionHandler(viewModel)
 
     Column(
         Modifier
@@ -94,6 +99,9 @@ fun HomeScreen(
         // 1–2. Branding + settings / conversation shortcuts.
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             BudBrand(Modifier.weight(1f))
+            IconButton(onClick = onOpenCapabilities) {
+                Icon(Icons.Rounded.Widgets, contentDescription = "What BUD can do", tint = palette.textPrimary)
+            }
             IconButton(onClick = onOpenConversation) {
                 Icon(Icons.Rounded.Forum, contentDescription = "Open conversation", tint = palette.textPrimary)
             }
@@ -133,8 +141,15 @@ fun HomeScreen(
         VerticalSpace(14.dp)
 
         // 8–9. Task execution status + conversation access.
+        val pending = state.pendingMessage
         if (state.voice.listening) {
             LiveTranscriptCard(state.voice, onCancel = viewModel::cancelListening)
+        } else if (pending != null) {
+            GlassPanel(Modifier.fillMaxWidth(), shape = BudShape.Card, contentPadding = PaddingValues(12.dp)) {
+                Text(pending.text, style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                VerticalSpace(8.dp)
+                ActionCardView(pending.id, pending.card!!, enabled = !state.isBusy, handler = actions)
+            }
         } else {
             TaskStatusCard(state, onOpenConversation)
         }

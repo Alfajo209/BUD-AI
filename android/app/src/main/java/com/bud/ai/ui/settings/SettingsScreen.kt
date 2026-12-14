@@ -1,6 +1,7 @@
 package com.bud.ai.ui.settings
 
 import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -96,6 +97,7 @@ fun SettingsScreen(
     assistant: AssistantViewModel,
     onBack: () -> Unit,
     onOpenThemeStudio: () -> Unit,
+    onOpenCapabilities: () -> Unit,
 ) {
     val context = LocalContext.current
     val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(container, context))
@@ -110,6 +112,10 @@ fun SettingsScreen(
     // Re-check when returning from Android settings.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { micGranted = context.hasMicPermission() }
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { micGranted = it }
+    fun contactsAllowed() = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+    var contactsGranted by remember { mutableStateOf(contactsAllowed()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { contactsGranted = contactsAllowed() }
+    val contactsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { contactsGranted = it }
 
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
         BudTopBar(title = "Settings", onBack = onBack)
@@ -147,16 +153,18 @@ fun SettingsScreen(
             }
             item {
                 SettingsSection(Icons.Rounded.Memory, "AI configuration") {
-                    InfoRow("Active engine", "On-device command engine")
+                    InfoRow("Understanding", "On-device rule planner")
+                    InfoRow("Actions", "Tool registry + validation layer")
                     Text(
-                        "Runs entirely on this phone. It understands device commands: time, date, battery, storage, " +
-                            "flashlight, camera, Wi-Fi and Bluetooth settings.",
+                        "Runs entirely on this phone. The planner recognises common phrasings and turns them into " +
+                            "structured tool requests; a separate validation layer checks each one and asks you before " +
+                            "preparing messages. The BUD language model will replace the planner in a later phase.",
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.textSecondary,
                     )
                     Divider()
-                    ComingLaterRow("AI language model", "Open-ended conversation and reasoning")
-                    ComingLaterRow("Model & API selection", "Choose on-device or cloud models")
+                    ComingLaterRow("BUD language model", "Open-ended conversation and reasoning")
+                    ComingLaterRow("Local / self-hosted server mode", "Choose where the BUD model runs")
                 }
             }
             item {
@@ -210,6 +218,28 @@ fun SettingsScreen(
                         Button(onClick = { micLauncher.launch(Manifest.permission.RECORD_AUDIO) }) { Text("Allow microphone") }
                         VerticalSpace(6.dp)
                     }
+                    Divider()
+                    InfoRow("Contacts", if (contactsGranted) "Allowed" else "Not allowed")
+                    Text(
+                        "Used only when you ask BUD to call or message someone by name: BUD searches for that name on this " +
+                            "phone and keeps nothing. Without it, say a phone number instead.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textSecondary,
+                    )
+                    VerticalSpace(10.dp)
+                    if (!contactsGranted) {
+                        Button(onClick = { contactsLauncher.launch(Manifest.permission.READ_CONTACTS) }) { Text("Allow contacts") }
+                        VerticalSpace(6.dp)
+                    }
+                    Divider()
+                    InfoRow("Confirmation", "Always, before preparing a message")
+                    Text(
+                        "BUD never sends a message, places a call or saves an event by itself. It opens the right app with " +
+                            "everything filled in and you finish there. To revoke a permission, use Android app settings.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textSecondary,
+                    )
+                    VerticalSpace(10.dp)
                     OutlinedButton(onClick = { context.openAppSettings() }) { Text("Open Android app settings") }
                 }
             }
@@ -229,12 +259,10 @@ fun SettingsScreen(
             }
             item {
                 SettingsSection(Icons.Rounded.Devices, "Device integrations") {
-                    InfoRow("Flashlight", if (vm.capabilities.flashlight) "Available" else "Not available")
-                    InfoRow("Battery & storage status", "Available")
-                    InfoRow("Camera, Wi-Fi & Bluetooth shortcuts", "Available")
+                    NavRow("Capabilities", "Apps, calls, messages, settings, reminders and device status", onOpenCapabilities)
                     Divider()
-                    ComingLaterRow("Calls & messages", "Place calls and send texts by voice")
-                    ComingLaterRow("App control", "Open and operate other apps")
+                    ComingLaterRow("BUD's own reminders", "Notifications from BUD itself, without the calendar")
+                    ComingLaterRow("Multi-step tasks", "Several actions from one request")
                 }
             }
             item {
@@ -250,7 +278,7 @@ fun SettingsScreen(
                     Text(BUD_TAGLINE, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
                     VerticalSpace(8.dp)
                     InfoRow("Version", BuildConfig.VERSION_NAME)
-                    InfoRow("Build", "Stage 1 — interface & design system")
+                    InfoRow("Build", "Phase 3 — first Android tools")
                 }
             }
         }
