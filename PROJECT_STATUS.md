@@ -6,8 +6,8 @@ _Last updated: 2026-12-14_
 |---|---|
 | 0 Research & audit | ✅ Complete — audit approved; facts recorded in `documentation/` |
 | 1 Android foundation | ✅ Acceptance test passed on HONOR X8a |
-| 2 Voice | 🔶 Implemented and built — **acceptance test (speak → spoken reply) pending on the phone by the owner** |
-| 3 First Android tools | 🔶 Implemented, built, unit-tested — **acceptance test on the phone pending** (phone not connected) |
+| 2 Voice | 🔶 Implemented; microphone permission was granted on the phone — **spoken round-trip still to be confirmed by the owner** |
+| 3 First Android tools | ✅ Acceptance test passed on HONOR X8a (2026-12-14); 2 UI fixes made during testing |
 | 4–10 | Not started |
 
 ## Phase 1 — result on HONOR X8a (release build)
@@ -84,7 +84,31 @@ Limits (honest): BUD never sends, calls or saves by itself — the opened app fi
 needs a number with a country code (taken from the SIM country when possible). BUD-owned reminder
 notifications and multi-step tasks come later.
 
-### Phase 3 acceptance test (to run on the HONOR X8a)
+### Phase 3 — result on HONOR X8a (release build, 2026-12-14)
+| Check | Result |
+|---|---|
+| "open youtube" | ✅ YouTube opened |
+| "open instagrm" (typo) | ✅ Instagram opened (fuzzy match) |
+| "open qwertyzap" (missing) | ✅ "I couldn't find an app called …", error orb |
+| "turn on wifi" | ✅ Wi-Fi settings opened, switch left to the user |
+| "text 12345 saying …" | ✅ Confirmation card, amber "Waiting for confirmation" orb |
+| Cancel on the card | ✅ "Okay, I've cancelled that. Nothing was done." — Messages not opened |
+| Typed "yes" on the card | ✅ Messages opened with the text filled in |
+| flashlight on/off | ✅ "Checked" (torch callback) |
+| volume up/down | ✅ "Checked" (read back 93% → 87%) |
+
+Fixed during testing:
+- Home: with the keyboard open and a confirmation card showing, the input bar was pushed off screen.
+  Now the keyboard closes on send, extras hide while typing, and the card area scrolls (input always visible).
+- Confirmation/choice/permission buttons ignore taps for 0.6 s after the card appears or moves, so a
+  layout shift under the finger can never approve an action.
+
+⚠️ **Test incident:** while testing with adb, two test texts ("second test", "fifth test") were sent to
+the number 12345 from Google Messages. BUD cannot send SMS (no permission); the Send button was pressed in
+Messages — either by a person or by an adb-injected Enter key (Android treats adb keys as a physical
+keyboard, where Enter can mean Send). Future device tests use taps only and never a real messaging target.
+
+### Phase 3 checks for the owner
 1. "Open YouTube" → YouTube opens. "Open Instagrm" (missing app) → honest "couldn't find" message.
 2. "Turn on Wi-Fi" → Wi-Fi settings open with an explanation.
 3. "Call Mom" → Contacts permission card → Allow → dialer shows Mom's number (not called).

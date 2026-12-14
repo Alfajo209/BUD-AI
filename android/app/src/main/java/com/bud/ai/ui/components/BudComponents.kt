@@ -207,6 +207,13 @@ fun CommandInputBar(
 ) {
     val palette = BudTheme.palette
     val canSend = enabled && value.isNotBlank()
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    // Close the keyboard on send so BUD's reply (and any confirmation card) appears in its final
+    // position instead of jumping when the keyboard closes later.
+    val send = {
+        focusManager.clearFocus()
+        onSend()
+    }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier
@@ -235,11 +242,11 @@ fun CommandInputBar(
                     cursorBrush = SolidColor(palette.accentText),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { if (canSend) onSend() }),
+                    keyboardActions = KeyboardActions(onSend = { if (canSend) send() }),
                 )
             }
             AnimatedVisibility(value.isNotBlank(), enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
-                IconButton(onClick = onSend, enabled = canSend) {
+                IconButton(onClick = send, enabled = canSend) {
                     Icon(
                         Icons.AutoMirrored.Rounded.Send,
                         contentDescription = "Send",

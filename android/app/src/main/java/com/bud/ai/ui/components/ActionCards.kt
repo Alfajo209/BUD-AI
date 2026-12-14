@@ -33,6 +33,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -88,10 +90,14 @@ fun ActionCardView(
 ) {
     val palette = BudTheme.palette
     val pending = card.status == ActionStatus.PENDING
+    // Accept-type buttons ignore taps until the card has stayed in place for a moment, so a tap meant for
+    // something else (or a layout shift under the finger) can never approve an action.
+    val armed = rememberArmed(card.status)
     val border = if (pending) BudColors.Attention.copy(alpha = 0.7f) else palette.outline
     Column(
         modifier
             .fillMaxWidth()
+            .onGloballyPositioned { armed.moved(it.positionInRoot().y) }
             .clip(BudShape.Card)
             .background(palette.surfaceElevated.copy(alpha = 0.6f))
             .border(1.dp, border, BudShape.Card)
@@ -110,7 +116,7 @@ fun ActionCardView(
                 if (pending) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { handler.onDecline(messageId) }) { Text("Cancel") }
-                        Button(onClick = { handler.onConfirm(messageId) }, enabled = enabled) { Text(action.confirmLabel) }
+                        Button(onClick = { if (armed.isArmed()) handler.onConfirm(messageId) }, enabled = enabled) { Text(action.confirmLabel) }
                     }
                 }
             }
@@ -121,7 +127,7 @@ fun ActionCardView(
                             Modifier
                                 .fillMaxWidth()
                                 .clip(BudShape.Card)
-                                .clickable(enabled = enabled, onClickLabel = "Choose ${option.label}") { handler.onChoose(messageId, i) }
+                                .clickable(enabled = enabled, onClickLabel = "Choose ${option.label}") { if (armed.isArmed()) handler.onChoose(messageId, i) }
                                 .padding(horizontal = 8.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -141,7 +147,7 @@ fun ActionCardView(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { handler.onDecline(messageId) }) { Text("Not now") }
                         Button(
-                            onClick = { handler.onAllow(messageId, action.permission) },
+                            onClick = { if (armed.isArmed()) handler.onAllow(messageId, action.permission) },
                             enabled = enabled,
                             colors = ButtonDefaults.buttonColors(),
                         ) { Text("Allow ${action.label.lowercase()}") }
@@ -152,6 +158,28 @@ fun ActionCardView(
         if (!pending) Resolution(card)
     }
 }
+
+/** Tracks when the card last appeared or moved on screen. */
+private class ArmState {
+    private var lastY = Float.NaN
+    private var since = 0L
+
+    fun moved(y: Float) {
+        if (y != lastY) {
+            lastY = y
+            since = android.os.SystemClock.uptimeMillis()
+        }
+    }
+
+    fun isArmed(): Boolean = since != 0L && android.os.SystemClock.uptimeMillis() - since >= ARM_DELAY_MS
+
+    companion object {
+        const val ARM_DELAY_MS = 600L
+    }
+}
+
+@Composable
+private fun rememberArmed(key: Any): ArmState = remember(key) { ArmState() }
 
 @Composable
 private fun Header(icon: ImageVector, text: String) {

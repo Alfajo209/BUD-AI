@@ -7,6 +7,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -76,6 +81,7 @@ private val quickActions = listOf(
     QuickAction("Camera", Icons.Rounded.PhotoCamera, "Open the camera"),
 )
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(
     viewModel: AssistantViewModel,
@@ -114,6 +120,11 @@ fun HomeScreen(
         StatusPill(state.orbState, state.statusText, Modifier.align(Alignment.CenterHorizontally))
 
         // 4. Central orb — sized to whatever space the screen leaves.
+        // Orb + status area share the space above the input. The status/card area may use up to 75% and
+        // scrolls beyond that; the orb takes whatever is left. The input bar is outside, so it is always visible.
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        val areaHeight = maxHeight
+        Column(Modifier.fillMaxSize()) {
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             val orbSize = minOf(maxWidth * 0.86f, maxHeight * 0.95f)
             AiOrb(
@@ -131,14 +142,20 @@ fun HomeScreen(
                     ),
             )
         }
-        Text(
-            BUD_TAGLINE,
-            Modifier.fillMaxWidth(),
-            style = MaterialTheme.typography.labelMedium,
-            color = palette.textMuted,
-            textAlign = TextAlign.Center,
-        )
-        VerticalSpace(14.dp)
+        // While typing, the keyboard takes half the screen: drop the extras so the input never leaves the screen.
+        val typing = WindowInsets.isImeVisible
+        // Cards can be tall (a message preview): this area scrolls instead of pushing the input off screen.
+        Column(Modifier.heightIn(max = areaHeight * 0.75f).verticalScroll(rememberScrollState())) {
+        if (!typing) {
+            Text(
+                BUD_TAGLINE,
+                Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.textMuted,
+                textAlign = TextAlign.Center,
+            )
+            VerticalSpace(14.dp)
+        }
 
         // 8–9. Task execution status + conversation access.
         val pending = state.pendingMessage
@@ -156,14 +173,19 @@ fun HomeScreen(
         VerticalSpace(12.dp)
 
         // 8. Quick actions.
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            quickActions.forEach { action ->
-                QuickActionTile(action, enabled = !state.isBusy, modifier = Modifier.weight(1f)) {
-                    viewModel.submit(action.command)
+        if (!typing) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                quickActions.forEach { action ->
+                    QuickActionTile(action, enabled = !state.isBusy, modifier = Modifier.weight(1f)) {
+                        viewModel.submit(action.command)
+                    }
                 }
             }
+            VerticalSpace(12.dp)
         }
-        VerticalSpace(12.dp)
+        }
+        }
+        }
 
         // 5–6. Microphone + text command input.
         CommandInputBar(
