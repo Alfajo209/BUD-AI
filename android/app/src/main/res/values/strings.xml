@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">BUD AI</string>
     <string name="tagline">Your phone. Your intelligence. Your control.</string>
+    <string name="shortcut_talk_short">Talk to BUD</string>
+    <string name="shortcut_talk_long">Talk to BUD</string>
 </resources>

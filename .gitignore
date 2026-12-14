@@ -43,3 +43,7 @@ inference-server/tls/
 # JVM crash dumps
 hs_err_pid*.log
 replay_pid*.log
+
+# Signing keys never go in git
+*.jks
+*.keystore

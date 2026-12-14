@@ -12,8 +12,21 @@ android {
         applicationId = "com.bud.ai"
         minSdk = 26
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.8.0-phase8"
+        versionCode = 5
+        versionName = "0.9.0"
+    }
+
+    // Owner's release key, from environment variables only (see documentation/RELEASE.md): no password in any file.
+    val releaseKey = System.getenv("BUD_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (releaseKey != null) {
+            create("owner") {
+                storeFile = releaseKey
+                storePassword = System.getenv("BUD_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("BUD_KEY_ALIAS") ?: "bud"
+                keyPassword = System.getenv("BUD_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -21,8 +34,9 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Signed with the debug key so the release APK is installable for testing.
-            signingConfig = signingConfigs.getByName("debug")
+            // The owner's key when BUD_KEYSTORE is set; otherwise the debug key (testing on your own phone only).
+            signingConfig = signingConfigs.findByName("owner") ?: signingConfigs.getByName("debug")
+            println("BUD release signing: " + if (releaseKey != null) "owner key" else "DEBUG key (testing only)")
         }
     }
     compileOptions {

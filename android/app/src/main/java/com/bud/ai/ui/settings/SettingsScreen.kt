@@ -117,6 +117,8 @@ fun SettingsScreen(
     fun contactsAllowed() = context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
     var contactsGranted by remember { mutableStateOf(contactsAllowed()) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { contactsGranted = contactsAllowed() }
+    var assistantRole by remember { mutableStateOf(context.isAssistantRoleHeld()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { assistantRole = context.isAssistantRoleHeld() }
     val contactsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { contactsGranted = it }
 
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
@@ -270,6 +272,17 @@ fun SettingsScreen(
                     NavRow("Capabilities", "Apps, calls, messages, settings, reminders and device status", onOpenCapabilities)
                     Divider()
                     ComingLaterRow("BUD's own reminders", "Notifications from BUD itself, without the calendar")
+                    InfoRow("Digital assistant app", if (assistantRole) "BUD" else "Not BUD")
+                    Text(
+                        "Choose BUD as Android's digital assistant to open it listening with the assistant gesture. Also: " +
+                            "long-press BUD's icon for \"Talk to BUD\", or add the \"Talk to BUD\" Quick Settings tile. " +
+                            "Each one only starts push-to-talk; BUD never listens in the background.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textSecondary,
+                    )
+                    VerticalSpace(8.dp)
+                    OutlinedButton(onClick = { context.openAssistantSettings() }) { Text("Choose digital assistant") }
+                    Divider()
                     InfoRow("Multi-step tasks", "Up to 4 steps in one request")
                     InfoRow("Emergency stop", "Stop button while BUD is working")
                 }
@@ -287,7 +300,7 @@ fun SettingsScreen(
                     Text(BUD_TAGLINE, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
                     VerticalSpace(8.dp)
                     InfoRow("Version", BuildConfig.VERSION_NAME)
-                    InfoRow("Build", "Phase 8 — self-hosted BUD server")
+                    InfoRow("Build", "0.9.0 — Phases 1–9")
                 }
             }
         }
@@ -455,5 +468,24 @@ private fun ComingLaterRow(title: String, subtitle: String) {
         }
         Spacer(Modifier.width(12.dp))
         ComingLaterTag()
+    }
+}
+
+/** Android 10+ reports which app holds the assistant role (minSdk 26 phones below 10 show "Not BUD"). */
+private fun android.content.Context.isAssistantRoleHeld(): Boolean =
+    android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q &&
+        getSystemService(android.app.role.RoleManager::class.java)?.isRoleHeld(android.app.role.RoleManager.ROLE_ASSISTANT) == true
+
+/** Opens Android's "Digital assistant app" setting (apps may not take this role themselves). */
+private fun android.content.Context.openAssistantSettings() {
+    val tries = listOf(
+        android.content.Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS),
+        android.content.Intent(android.provider.Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS),
+        android.content.Intent(android.provider.Settings.ACTION_SETTINGS),
+    )
+    for (intent in tries) {
+        try {
+            startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); return
+        } catch (_: android.content.ActivityNotFoundException) { }
     }
 }

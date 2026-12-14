@@ -22,6 +22,8 @@ private object WallpaperImageCache {
     }
 }
 
+// Lint misreads the early `return@produceState`: both paths assign `value`.
+@Suppress("ProduceStateDoesNotAssignValue")
 @Composable
 fun rememberWallpaperImage(path: String?, maxDimension: Int = 1440): State<ImageBitmap?> {
     val key = path?.let { "$it@$maxDimension" }

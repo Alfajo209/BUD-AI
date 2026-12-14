@@ -1,7 +1,10 @@
 package com.bud.ai
 
 import android.graphics.Color
+import android.content.Intent
 import android.os.Bundle
+import androidx.activity.viewModels
+import com.bud.ai.ui.assistant.AssistantViewModel
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -19,10 +22,16 @@ import com.bud.ai.ui.theme.BudTheme
 import androidx.compose.ui.graphics.Color as ComposeColor
 
 class MainActivity : ComponentActivity() {
+    // Same activity-scoped instance that BudApp gets from viewModel().
+    private val assistant: AssistantViewModel by viewModels {
+        AssistantViewModel.factory((application as BudApplication).container, this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val container = (application as BudApplication).container
+        if (savedInstanceState == null) handleEntry(intent)
 
         setContent {
             val prefs by container.themeRepository.preferences.collectAsStateWithLifecycle(initialValue = null)
@@ -43,5 +52,19 @@ class MainActivity : ComponentActivity() {
                 BudTheme(current) { BudApp(container) }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleEntry(intent)
+    }
+
+    /** Assistant gesture, "Talk to BUD" shortcut and the Quick Settings tile all start push-to-talk. */
+    private fun handleEntry(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_ASSIST || intent?.action == ACTION_LISTEN) assistant.requestListen()
+    }
+
+    companion object {
+        const val ACTION_LISTEN = "com.bud.ai.action.LISTEN"
     }
 }

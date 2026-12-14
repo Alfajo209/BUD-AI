@@ -11,6 +11,9 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -46,6 +49,14 @@ fun BudApp(container: AppContainer) {
     val assistant: AssistantViewModel = viewModel(factory = AssistantViewModel.factory(container, context))
     val nav = rememberNavController()
     val animate = BudTheme.prefs.animationsEnabled
+    // An entry point asked BUD to listen while another screen is open: go back to the home screen, which listens.
+    val listenRequest by assistant.listenRequests.collectAsStateWithLifecycle()
+    LaunchedEffect(listenRequest) {
+        val route = nav.currentDestination?.route
+        if (listenRequest > 0 && route != null && route != Routes.HOME && route != Routes.CONVERSATION) {
+            nav.popBackStack(Routes.HOME, inclusive = false)
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
         CosmicBackground(Modifier.fillMaxSize())

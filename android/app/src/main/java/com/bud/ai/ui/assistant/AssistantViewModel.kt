@@ -237,6 +237,22 @@ class AssistantViewModel(
     // ---------------------------------------------------------------- push-to-talk
 
     /** Starts in-app listening. The caller must already hold the microphone permission. */
+    // ---------------------------------------------------------------- entry points (Phase 9)
+
+    private val _listenRequests = MutableStateFlow(0)
+    /** Counts "start listening" requests from the assistant gesture, the app shortcut and the Quick Settings tile. */
+    val listenRequests: StateFlow<Int> = _listenRequests.asStateFlow()
+    private var handledListen = 0
+
+    fun requestListen() = _listenRequests.update { it + 1 }
+
+    /** True once per request, so the screen that is showing starts listening exactly once. */
+    fun takeListenRequest(n: Int): Boolean {
+        if (n <= handledListen) return false
+        handledListen = n
+        return true
+    }
+
     fun startListening() {
         if (core.value.isBusy || core.value.voice.listening) return
         speechOut.stop()

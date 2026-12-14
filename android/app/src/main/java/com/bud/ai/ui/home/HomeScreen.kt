@@ -41,6 +41,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,6 +95,10 @@ fun HomeScreen(
     val palette = BudTheme.palette
     val mic = rememberMicController(viewModel)
     val actions = rememberActionHandler(viewModel)
+    val listenRequest by viewModel.listenRequests.collectAsStateWithLifecycle()
+    LaunchedEffect(listenRequest) {
+        if (viewModel.takeListenRequest(listenRequest) && !viewModel.uiState.value.voice.listening) mic.onMic()
+    }
 
     Column(
         Modifier

@@ -39,3 +39,16 @@ or unregistered operations.
 - Phone ↔ server traffic is TLS with token authentication.
 - Never bypass Android authentication, payment confirmation or other apps' protections.
 - No audio is stored without explicit permission.
+
+## Implemented in Phases 6–9
+- **Emergency stop** (Conversation top bar, Home task card): cancels the running plan, listening and speech, and
+  drops any held confirmation token.
+- **BUD server** (`inference-server/`): bearer token stored only as a SHA-256 hash; TLS with a self-signed
+  certificate that the phone pins by SHA-256 (no other certificate is accepted); request text never logged;
+  500-character limit, 30 requests/min, one generation at a time; replay of the same request_id instead of a new plan.
+  The server only *plans*. The phone re-validates every answer, and execution still goes through `ToolExecutor`.
+- **Phone side:** the token is encrypted with an AES-256-GCM key in the Android Keystore. Pairing is saved only after
+  the server answered over the pinned connection and accepted the token. INTERNET is used only for the paired server.
+- **Entry points** (assistant gesture, shortcut, Quick Settings tile) only start push-to-talk with the normal
+  permission check. No background listening, no wake word is claimed.
+- **Release signing:** passwords only in environment variables; `*.jks` / `*.keystore` are git-ignored.

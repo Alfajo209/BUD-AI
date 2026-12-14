@@ -36,11 +36,11 @@ The app starts as one module (`android/app`) and is split only when a phase need
 | `app` | UI, navigation, theme (Stage 1) | Phase 1 ✅ |
 | `voice` | Speech recognition, TTS, push-to-talk, wake word | Phase 2 ✅ (wake word: Phase 9) |
 | `android-tools` | Tool registry, validation/confirmation executor, Android operations | Phase 3 ✅ |
-| `agent` | Intent, context, planner, tool selector, verifier, recovery | Phase 6 |
-| `security` | Permission engine, autonomy levels, confirmation, emergency stop | Phase 6 (Phase 3's `ToolExecutor` is the first piece) |
-| `memory` | Room database of user-approved memories | Phase 6 |
-| `ai-runtime` | Local model inference (llama.cpp via JNI) | Phase 7 |
-| `core` / `data` | Shared models, DataStore, networking to the server | As needed |
+| `agent` | Intent, context, planner, tool selector, verifier, recovery | Phase 6 ✅ inside `app` (`assistant/`: RulePlanner multi-step, ToolEngine verification + stop-on-failure); separate module when it grows |
+| `security` | Permission engine, autonomy levels, confirmation, emergency stop | Phase 6 ✅ confirmation tokens (`ToolExecutor`) + emergency stop; autonomy levels later |
+| `memory` | Room database of user-approved memories | Not built yet |
+| `ai-runtime` | Local model inference (llama.cpp via JNI) | Phase 7 (blocked: needs approval to add llama.cpp) |
+| `core` / `data` | Shared models, DataStore, networking to the server | Phase 8 ✅ `app/data/server` (pairing, pinned-TLS client, Keystore-encrypted token); `assistant/understanding/Understanding.kt` routes server → phone fallback |
 
 ## Dependency injection
 Manual (`AppContainer` + ViewModel factories) while there are only three small modules. Hilt is planned once the

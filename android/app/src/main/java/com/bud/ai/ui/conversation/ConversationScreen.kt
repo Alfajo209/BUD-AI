@@ -62,6 +62,10 @@ fun ConversationScreen(viewModel: AssistantViewModel, onBack: () -> Unit) {
     val listState = rememberLazyListState()
     val mic = rememberMicController(viewModel)
     val actions = rememberActionHandler(viewModel)
+    val listenRequest by viewModel.listenRequests.collectAsStateWithLifecycle()
+    LaunchedEffect(listenRequest) {
+        if (viewModel.takeListenRequest(listenRequest) && !viewModel.uiState.value.voice.listening) mic.onMic()
+    }
     val showTyping = state.isBusy && state.messages.lastOrNull()?.sender == Sender.USER
     val showLive = state.voice.listening
     val itemCount = state.messages.size + (if (showTyping) 1 else 0) + (if (showLive) 1 else 0)
